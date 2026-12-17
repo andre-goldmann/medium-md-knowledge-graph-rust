@@ -19,7 +19,7 @@ The Python checkout stays the source of Article files until `knowledge verify` p
 - Every command accepts `--config` / `-c` (default `config/settings.yaml`).
 - Path search walks `LINKS_TO`, `RELATED_TO`, `SHARES_CONCEPT`, and `SEMANTICALLY_SIMILAR`. It stops at `traversal.max_hops` and drops a generic concept shortcut. `SEMANTICALLY_SIMILAR` stays. Agent tools in `agent` read that graph only when `features.phase4_agent_tools` is true.
 
-`knowledge run` embeds each chunk with in-process MiniLM (`sentence-transformers/all-MiniLM-L6-v2`). The first run downloads the weights into the Hugging Face cache. Candidates are regex phrases, not spaCy. See `docs/adr/0003-in-process-minilm-and-regex-candidates.md`.
+`knowledge run` embeds each chunk with in-process MiniLM (`sentence-transformers/all-MiniLM-L6-v2`). The first run downloads the weights into the Hugging Face cache. Candidates are regex phrases, not spaCy, and are ranked with the same smoothed TF-IDF score. See `docs/adr/0003-in-process-minilm-and-regex-candidates.md`.
 
 ## Layout
 

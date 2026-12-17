@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use crate::candidates::noun_phrases;
+use crate::candidates::{self, strip_markdown};
 use crate::chunk::{self, Chunk};
 use crate::embed::{self, EMBEDDING_DIM};
 use crate::graph_store::{self, NOUN_PHRASE, VOCAB_MATCH};
@@ -321,34 +321,22 @@ fn store_mentions(
         }
     }
 
-    let mut candidate_counts: BTreeMap<String, (i64, Vec<(i64, i64)>)> = BTreeMap::new();
-    for (chunk_id, _, _, text) in stored {
-        let mut seen_in_chunk: BTreeMap<String, i64> = BTreeMap::new();
-        for phrase in noun_phrases(text) {
-            let normalized = vocab::normalize_label(&phrase);
-            if normalized.is_empty() || alias_index.contains_key(&normalized) {
-                continue;
-            }
-            *seen_in_chunk.entry(normalized).or_insert(0) += 1;
-        }
-        for (name, frequency) in seen_in_chunk {
-            let entry = candidate_counts.entry(name).or_insert((0, Vec::new()));
-            entry.0 += frequency;
-            entry.1.push((*chunk_id, frequency));
-        }
-    }
-    let mut ranked: Vec<(String, i64, Vec<(i64, i64)>)> = candidate_counts
-        .into_iter()
-        .filter(|(_, (frequency, _))| *frequency >= 2)
-        .map(|(name, (frequency, chunks))| (name, frequency, chunks))
+    let texts: Vec<String> = stored
+        .iter()
+        .map(|(_, _, _, text)| strip_markdown(text))
         .collect();
-    ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    ranked.truncate(max_candidates.max(0) as usize);
-    for (name, _, chunks) in ranked {
-        let id = concept_id(conn, concept_ids, &name, "candidate", "candidate")?;
+    for candidate in candidates::extract_candidate_mentions(&texts, alias_index, max_candidates.max(0) as usize) {
+        let id = concept_id(conn, concept_ids, &candidate.name, "candidate", "candidate")?;
         stats.candidate_concepts += 1;
-        for (chunk_id, frequency) in chunks {
-            graph_store::add_chunk_mention(conn, chunk_id, id, frequency, NOUN_PHRASE, processing_version)?;
+        for (index, frequency) in candidate.counts {
+            graph_store::add_chunk_mention(
+                conn,
+                stored[index].0,
+                id,
+                frequency,
+                NOUN_PHRASE,
+                processing_version,
+            )?;
         }
     }
     Ok(())

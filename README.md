@@ -10,12 +10,13 @@ The Python checkout stays the source of Article files until `knowledge verify` p
 - The ideas publication-date window (`--after`, default 1 January 2026), including a relative day counted back from the arrival email. See `docs/adr/0001-ideas-runs-start-at-a-publication-date.md`.
 - Combination evidence: a shared Concept in at most half the run, an explicit link, or semantic similarity at the graph threshold. A Generic concept and a Concept that selected the run do not count.
 - Relationship synthesis: `SHARES_CONCEPT`, `SEMANTICALLY_SIMILAR`, `LINKS_TO`, and tiered `RELATED_TO`.
-- `knowledge run` builds that graph from `articles/`. `knowledge export` rewrites `concepts/`, `export/related/`, and the Obsidian vault in `vault/` from the database.
+- `knowledge run` builds that graph from `articles/`. `--force` reprocesses unchanged Articles. `knowledge export` rewrites `concepts/`, `export/related/`, and the Obsidian vault in `vault/` from the database.
 - `knowledge report <article>` prints one related-article report. The article argument is an id, a stored path, a unique file stem, or an exact title.
-- `knowledge search <query>` runs the FTS index over articles, chunks, and concepts and prints JSON.
-- `knowledge eval` scores labeled pairs on stored `RELATED_TO` edges: precision, recall, and evidence quality.
-- `knowledge verify` scores `fixtures/evals/connection-validity.pairs.jsonl` against a SQLite graph. The read is read-only.
-- `knowledge ideas` proposes product Ideas from a current graph. `--agent` is `zai` or `grok`. The run refuses when the graph is missing or stale, keeps Articles published on or after `--after` (default 1 January 2026), and writes `local-medium-out/`.
+- `knowledge search <query>` runs the FTS index over articles, chunks, and concepts and prints JSON. `--limit` is the maximum hits per category (default 10).
+- `knowledge eval --pairs <file>` scores labeled pairs on stored `RELATED_TO` edges: precision, recall, and evidence quality. The default file is `fixtures/evals/labeled-pairs.yaml`.
+- `knowledge verify --pairs <file>` scores a connection-validity benchmark against a SQLite graph. The read is read-only. The default file is `fixtures/evals/connection-validity.pairs.jsonl`.
+- `knowledge ideas` proposes product Ideas from a current graph. `--agent` is `zai` or `grok` and is required. `--after` keeps Articles published on or after that day (default 1 January 2026). `--concept` is repeatable and restricts the Articles that ground Ideas. `--force` asks the Agent again when nothing is stale. The run refuses when the graph is missing or stale and writes `local-medium-out/`.
+- Every command accepts `--config` / `-c` (default `config/settings.yaml`).
 - Path search walks `LINKS_TO`, `RELATED_TO`, `SHARES_CONCEPT`, and `SEMANTICALLY_SIMILAR`. It stops at `traversal.max_hops` and drops a generic concept shortcut. `SEMANTICALLY_SIMILAR` stays. Agent tools in `agent` read that graph only when `features.phase4_agent_tools` is true.
 
 `knowledge run` embeds each chunk with in-process MiniLM (`sentence-transformers/all-MiniLM-L6-v2`). The first run downloads the weights into the Hugging Face cache. Candidates are regex phrases, not spaCy. See `docs/adr/0003-in-process-minilm-and-regex-candidates.md`.
@@ -36,12 +37,14 @@ The Python checkout stays the source of Article files until `knowledge verify` p
 ```bash
 cargo test
 cargo run -- run
+cargo run -- run --force
 cargo run -- export
 cargo run -- report <article>
-cargo run -- search <query>
+cargo run -- search <query> --limit 10
 cargo run -- eval --pairs fixtures/evals/labeled-pairs.yaml
 cargo run -- verify --pairs fixtures/synthetic/connection-validity.pairs.jsonl
-cargo run -- ideas --agent grok
+cargo run -- ideas --agent grok --after 01.01.2026 --concept kafka
+cargo run -- -c config/settings.yaml ideas --agent zai --force
 ```
 
 `verify` needs a database at the path in `config/settings.yaml` (`data/knowledge.db`). Without one it stops and asks for `knowledge run`.

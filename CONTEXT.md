@@ -1,6 +1,6 @@
 # Medium reading
 
-An offline reading of Medium articles saved as Markdown: a graph of articles and the concepts they share, and product ideas grounded in that graph.
+An offline reading of Medium articles saved as Markdown: a graph of articles and the concepts they share, and product ideas grounded in that graph. The product owner's standing may also use a live look.
 
 ## Language
 
@@ -67,3 +67,43 @@ _Avoid_: stack match, framework coincidence
 **Idea report**:
 The human-readable account of the Ideas proposed in one run. It names the Agent that was asked, once.
 _Avoid_: related-article report, report
+
+**Product owner**:
+The role that takes one Idea named under the current Idea report's Ideas heading — a Single-article Idea or a Combination — gathers the live look and the own repositories, and asks an Agent for that Idea's project description and backlog.
+_Avoid_: Agent, prototyper
+
+**Project description**:
+The German account of one Idea as a project: the problem, the approach, and its standing, including when that standing is weak.
+_Avoid_: README, specification
+
+**Standing**:
+The product owner's judgement of how one Idea compares with the graph, the live look, and analyzed ideas, citing only evidence the program gathered. A part of the live look that did not succeed is named and the parts that succeeded still count; the standing does not call the Idea new.
+_Avoid_: rating, score, verdict
+
+**Live look**:
+The evidence the program gathers for one pass: own repositories, public projects, taken names, and covered premises.
+_Avoid_: standing, rating
+
+**Own repository**:
+A repository under the GitHub owner named for the pass. That owner is andre-goldmann unless the pass names another. A private repository counts when the credential can see it. When it cannot, the standing says private own repositories were not checked.
+_Avoid_: mentioned project, public project
+
+**Public project**:
+A commercial or open-source project or product the live look finds that already does what the Idea proposes.
+_Avoid_: mentioned project, analyzed idea, own repository
+
+**Taken name**:
+The Idea's name already in use as a GitHub repository name, a product name, or a domain the live look finds to be that name. Any domain ending counts. A miss is recorded as not found.
+_Avoid_: idea, analyzed idea
+
+**Covered premise**:
+A technical premise of the Idea that the live look finds already provided by an official standard or by a tool. A miss is recorded as not found.
+_Avoid_: public project, taken name
+
+**Analyzed idea**:
+An Idea that already has a project description and a backlog, remembered by its name and its one current standing, which a person may edit and the next pass trusts. A later pass on the same Idea replaces the pair and updates the standing; a later pass on a different Idea cites an overlap and still writes its own pair.
+_Avoid_: idea history, idea report
+
+**Backlog**:
+The German work for the project in one project description: three epics and eighteen stories. Stories 1–11 are the MVP. Stories 12–18 are the later expansion. Each story is „Als … möchte ich …, damit …“ and has acceptance criteria.
+_Avoid_: issue list, ticket list

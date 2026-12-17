@@ -40,7 +40,7 @@ pub struct RunStats {
 pub fn run_pipeline(
     settings: &Settings,
     force: bool,
-    encode: &mut dyn FnMut(&[String]) -> Result<Vec<Vec<f32>>, String>,
+    encoder: &mut dyn embed::TextEncoder,
 ) -> Result<RunStats, String> {
     let articles_dir = &settings.paths.articles_dir;
     if !articles_dir.is_dir() {
@@ -114,7 +114,9 @@ pub fn run_pipeline(
     for rel in &to_process {
         let parsed = parsed_by_path.get(rel).unwrap();
         let article_id = articles_by_path[rel];
-        let chunks = chunk::chunk_prose(&parsed.prose_blocks, &settings.chunking, &chunk::whitespace_tokens);
+        let chunks = chunk::chunk_prose(&parsed.prose_blocks, &settings.chunking, &mut |text| {
+            encoder.count_tokens(text)
+        });
         let stored = graph_store::replace_chunks(
             &conn,
             article_id,
@@ -175,7 +177,7 @@ pub fn run_pipeline(
         .iter()
         .map(|chunk| embed::embedding_input(&chunk.heading_path, &chunk.text))
         .collect();
-    let matrix = embed_matrix(&conn, &inputs, &model_version, encode, &mut stats)?;
+    let matrix = embed_matrix(&conn, &inputs, &model_version, encoder, &mut stats)?;
     for (index, chunk) in chunk_rows.iter().enumerate() {
         graph_store::set_embedding_index(&conn, chunk.id, index as i64)?;
     }
@@ -371,7 +373,7 @@ fn embed_matrix(
     conn: &rusqlite::Connection,
     inputs: &[String],
     model_version: &str,
-    encode: &mut dyn FnMut(&[String]) -> Result<Vec<Vec<f32>>, String>,
+    encoder: &mut dyn embed::TextEncoder,
     stats: &mut RunStats,
 ) -> Result<Vec<Vec<f32>>, String> {
     if inputs.is_empty() {
@@ -396,7 +398,7 @@ fn embed_matrix(
     }
     if !misses.is_empty() {
         let texts: Vec<String> = misses.iter().map(|index| inputs[*index].clone()).collect();
-        let encoded = encode(&texts)?;
+        let encoded = encoder.encode(&texts)?;
         if encoded.len() != misses.len() {
             return Err(format!(
                 "encoder returned {} vectors for {} chunks",
@@ -480,6 +482,20 @@ fn sha256_text_bytes(bytes: &[u8]) -> String {
 }
 
 #[cfg(test)]
+struct FixedEncoder;
+
+#[cfg(test)]
+impl embed::TextEncoder for FixedEncoder {
+    fn encode(&mut self, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
+        Ok(texts.iter().map(|_| vec![1.0; EMBEDDING_DIM]).collect())
+    }
+
+    fn count_tokens(&mut self, text: &str) -> usize {
+        chunk::whitespace_tokens(text)
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::settings::load_settings;
@@ -541,9 +557,7 @@ mod tests {
         )
         .unwrap();
         let settings = load_settings(&root.join("config/settings.yaml")).unwrap();
-        let mut encode = |_texts: &[String]| -> Result<Vec<Vec<f32>>, String> {
-            Ok(vec![vec![1.0; EMBEDDING_DIM]])
-        };
+        let mut encode = FixedEncoder;
         let stats = run_pipeline(&settings, true, &mut encode).unwrap();
         assert_eq!(stats.processed, 1);
         assert!(stats.chunks_stored >= 1);

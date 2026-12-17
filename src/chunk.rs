@@ -15,7 +15,7 @@ pub struct Chunk {
 pub fn chunk_prose(
     blocks: &[ProseBlock],
     settings: &ChunkingSettings,
-    count_tokens: &dyn Fn(&str) -> usize,
+    count_tokens: &mut dyn FnMut(&str) -> usize,
 ) -> Vec<Chunk> {
     let budget = settings.target_tokens.max(1) as usize;
     let max_tokens = settings.max_tokens.max(1) as usize;
@@ -79,7 +79,11 @@ pub fn chunk_prose(
     kept
 }
 
-fn split_oversized(texts: &[String], budget: usize, count_tokens: &dyn Fn(&str) -> usize) -> Vec<String> {
+fn split_oversized(
+    texts: &[String],
+    budget: usize,
+    count_tokens: &mut dyn FnMut(&str) -> usize,
+) -> Vec<String> {
     let mut pieces = Vec::new();
     for text in texts {
         if count_tokens(text) <= budget {
@@ -145,7 +149,12 @@ fn split_sentences(text: &str) -> Vec<String> {
     sentences
 }
 
-fn make_chunk(heading_path: &str, parts: &[String], position: usize, count_tokens: &dyn Fn(&str) -> usize) -> Chunk {
+fn make_chunk(
+    heading_path: &str,
+    parts: &[String],
+    position: usize,
+    count_tokens: &mut dyn FnMut(&str) -> usize,
+) -> Chunk {
     let text = parts.join("\n\n");
     Chunk {
         position,

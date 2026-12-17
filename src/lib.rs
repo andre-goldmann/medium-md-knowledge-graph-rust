@@ -5,8 +5,12 @@
 //! `knowledge run` builds the SQLite graph. `knowledge export` writes concept
 //! pages, related-article reports, and the Obsidian vault from that graph.
 //! `knowledge report`, `search`, and `eval` read that graph.
+//! `knowledge run` embeds chunks with in-process MiniLM.
 //! `knowledge ideas` proposes product Ideas from a current graph.
+//! Path search stops at `traversal.max_hops` and drops generic concept
+//! shortcuts. Agent tools stay off until `features.phase4_agent_tools` is set.
 
+pub mod agent;
 pub mod candidates;
 pub mod chunk;
 pub mod combination;
@@ -24,6 +28,7 @@ pub mod search;
 pub mod settings;
 pub mod similarity;
 pub mod storage;
+pub mod traversal;
 pub mod verifier;
 pub mod vocab;
 pub mod window;

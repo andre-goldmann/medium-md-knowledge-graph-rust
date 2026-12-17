@@ -16,8 +16,9 @@ The Python checkout stays the source of Article files until `knowledge verify` p
 - `knowledge eval` scores labeled pairs on stored `RELATED_TO` edges: precision, recall, and evidence quality.
 - `knowledge verify` scores `fixtures/evals/connection-validity.pairs.jsonl` against a SQLite graph. The read is read-only.
 - `knowledge ideas` proposes product Ideas from a current graph. `--agent` is `zai` or `grok`. The run refuses when the graph is missing or stale, keeps Articles published on or after `--after` (default 1 January 2026), and writes `local-medium-out/`.
+- Path search walks `LINKS_TO`, `RELATED_TO`, `SHARES_CONCEPT`, and `SEMANTICALLY_SIMILAR`. It stops at `traversal.max_hops` and drops a generic concept shortcut. `SEMANTICALLY_SIMILAR` stays. Agent tools in `agent` read that graph only when `features.phase4_agent_tools` is true.
 
-MiniLM is a zero vector in this build, so similarity edges stay empty until a C++ toolchain can link the model. Candidates are regex phrases, not spaCy. See `docs/adr/0003-in-process-minilm-and-regex-candidates.md`.
+`knowledge run` embeds each chunk with in-process MiniLM (`sentence-transformers/all-MiniLM-L6-v2`). The first run downloads the weights into the Hugging Face cache. Candidates are regex phrases, not spaCy. See `docs/adr/0003-in-process-minilm-and-regex-candidates.md`.
 
 ## Layout
 

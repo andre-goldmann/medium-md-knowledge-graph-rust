@@ -35,7 +35,7 @@ fn fts_query_term(query: &str) -> String {
     }
 }
 
-fn search_articles(conn: &Connection, query: &str, limit: i64) -> Result<Vec<Value>, String> {
+pub(crate) fn search_articles(conn: &Connection, query: &str, limit: i64) -> Result<Vec<Value>, String> {
     let term = fts_query_term(query);
     let mut stmt = conn
         .prepare(
@@ -89,7 +89,7 @@ fn search_chunks(conn: &Connection, query: &str, limit: i64) -> Result<Vec<Value
     rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
 }
 
-fn search_concepts(conn: &Connection, query: &str, limit: i64) -> Result<Vec<Value>, String> {
+pub(crate) fn search_concepts(conn: &Connection, query: &str, limit: i64) -> Result<Vec<Value>, String> {
     let term = fts_query_term(query);
     let mut stmt = conn
         .prepare(

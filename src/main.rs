@@ -106,11 +106,8 @@ fn run(cli: Cli) -> Result<u8, String> {
 }
 
 fn run_command(settings: &knowledge::Settings, force: bool) -> Result<u8, String> {
-    eprintln!(
-        "MiniLM is not linked in this build, so each chunk gets a zero vector. SHARES_CONCEPT and explicit links are stored. Similarity rules do not fire."
-    );
-    let mut encode = knowledge::embed::zero_vectors;
-    let stats = knowledge::pipeline::run_pipeline(settings, force, &mut encode)?;
+    let mut encoder = knowledge::embed::MiniLm::load(&settings.embeddings)?;
+    let stats = knowledge::pipeline::run_pipeline(settings, force, &mut encoder)?;
     println!(
         "Processed {} article(s) ({} unchanged, {} removed) into {}.",
         stats.processed,

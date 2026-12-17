@@ -830,7 +830,7 @@ fn load_export_bundle(conn: &Connection) -> Result<ExportBundle, String> {
     })
 }
 
-fn list_articles(conn: &Connection) -> Result<Vec<ArticleRow>, String> {
+pub(crate) fn list_articles(conn: &Connection) -> Result<Vec<ArticleRow>, String> {
     let mut stmt = conn
         .prepare(
             "SELECT id, path, title, author, source_url, published_at, content_hash,

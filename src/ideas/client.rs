@@ -14,16 +14,20 @@ pub trait ModelClient {
 }
 
 pub fn validate_agent(agent: &str) -> Result<String, String> {
+    validate_agent_for("ideas run", "No Ideas were written.", agent)
+}
+
+pub fn validate_agent_for(context: &str, consequence: &str, agent: &str) -> Result<String, String> {
     let agent = agent.trim().to_lowercase();
     if agent.is_empty() {
         return Err(format!(
-            "The ideas run needs an Agent: pass --agent with an accepted value ({}). No Ideas were written.",
+            "The {context} needs an Agent: pass --agent with an accepted value ({}). {consequence}",
             accepted_agents()
         ));
     }
     if agent != "zai" && agent != "grok" {
         return Err(format!(
-            "Unknown Agent '{agent}': accepted values are {}. No Ideas were written.",
+            "Unknown Agent '{agent}': accepted values are {}. {consequence}",
             accepted_agents()
         ));
     }
@@ -93,13 +97,13 @@ fn complete_pi(model: &str, system: &str, user: &str, timeout: Duration) -> Resu
         command,
         timeout,
         "pi",
-        "The pi CLI was not found; no Ideas were written. Install pi and sign in with 'pi auth login'.",
+        "The pi CLI was not found; nothing was written. Install pi and sign in with 'pi auth login'.",
         "If pi is signed out, run 'pi auth login'.",
     );
     let _ = fs::remove_file(&path);
     let output = result?;
     if output.stdout.trim().is_empty() {
-        return Err("pi returned an empty completion; no Ideas were written.".into());
+        return Err("pi returned an empty completion; nothing was written.".into());
     }
     Ok(output.stdout)
 }
@@ -135,18 +139,18 @@ fn complete_grok(system: &str, user: &str, timeout: Duration) -> Result<String, 
         command,
         timeout,
         "Grok",
-        "The agent CLI was not found; no Ideas were written. Install the Grok CLI and sign in with 'agent login'.",
+        "The agent CLI was not found; nothing was written. Install the Grok CLI and sign in with 'agent login'.",
         "If Grok is signed out, run 'agent login'.",
     );
     let _ = fs::remove_dir_all(&scratch);
     let output = result?;
     let payload: serde_json::Value = serde_json::from_str(&output.stdout).map_err(|_| {
-        "Grok returned an unusable completion; no Ideas were written.".to_string()
+        "Grok returned an unusable completion; nothing was written.".to_string()
     })?;
     let reply = payload
         .get("text")
         .and_then(|value| value.as_str())
-        .ok_or_else(|| "Grok returned an unusable completion; no Ideas were written.".to_string())?
+        .ok_or_else(|| "Grok returned an unusable completion; nothing was written.".to_string())?
         .to_string();
     if let Some(session_id) = payload.get("sessionId").and_then(|value| value.as_str()) {
         if !session_id.is_empty() {
@@ -208,7 +212,7 @@ fn run_command(
             let _ = rx.recv_timeout(Duration::from_secs(2));
             let label = if name == "pi" { "pi" } else { "Grok" };
             return Err(format!(
-                "{label} did not answer within {} seconds; no Ideas were written.",
+                "{label} did not answer within {} seconds; nothing was written.",
                 timeout.as_secs()
             ));
         }
@@ -226,9 +230,9 @@ fn run_command(
             detail.to_string()
         };
         let code = output.status.code().unwrap_or(1);
-        let mut message = format!("{name} exited with code {code} before completing; no Ideas were written.");
+        let mut message = format!("{name} exited with code {code} before completing; nothing was written.");
         if name == "Grok" {
-            message = format!("Grok exited with code {code} before completing; no Ideas were written.");
+            message = format!("Grok exited with code {code} before completing; nothing was written.");
         }
         if !detail.is_empty() {
             message.push_str(&format!(" The CLI said: {detail}"));

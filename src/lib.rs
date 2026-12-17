@@ -7,6 +7,8 @@
 //! `knowledge report`, `search`, and `eval` read that graph.
 //! `knowledge run` embeds chunks with in-process MiniLM.
 //! `knowledge ideas` proposes product Ideas from a current graph.
+//! `knowledge product-owner` takes one named published Idea to a German
+//! project description and backlog, remembered as an analyzed idea.
 //! Path search stops at `traversal.max_hops` and drops generic concept
 //! shortcuts. Agent tools stay off until `features.phase4_agent_tools` is set.
 

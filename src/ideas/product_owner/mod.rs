@@ -1,0 +1,539 @@
+//! The product owner pass: one Idea named under the current Idea report's
+//! Ideas heading — a Single-article Idea or a Combination — is asked of one
+//! Agent and written up as a German project description and a German
+//! backlog, remembered in the analyzed-idea memory. The pass does not
+//! create a repository.
+
+use std::fs;
+use std::path::Path;
+
+use crate::settings::Settings;
+
+use super::artifacts as run_artifacts;
+use super::client::{self, ModelClient};
+use super::history;
+
+mod artifacts;
+mod live_look;
+mod memory;
+mod model;
+mod prompts;
+mod report;
+
+pub use live_look::{LiveLook, LiveLookOutcome, LookPart, NoLiveLook};
+pub use memory::AnalyzedIdea;
+pub use report::{IdeaKind, ParsedReport, ReportIdea};
+
+pub struct PassRequest<'a> {
+    pub agent: &'a str,
+    pub idea: &'a str,
+}
+
+const NOT_ASKED: &str = "Nothing was written and the Agent was not asked.";
+
+/// The match is the Idea's name, case-insensitive — Unicode case, so a name
+/// with umlauts matches in any casing.
+fn names_match(left: &str, right: &str) -> bool {
+    left.to_lowercase() == right.to_lowercase()
+}
+
+pub fn run_pass(
+    settings: &Settings,
+    request: &PassRequest,
+    client: &mut dyn ModelClient,
+    live_look: &mut dyn LiveLook,
+) -> Result<u8, String> {
+    let output_dir = settings.ideas.output_dir.clone();
+    super::reject_output_dir(&output_dir, &settings.paths.articles_dir)?;
+    let agent = client::validate_agent_for("product owner pass", NOT_ASKED, request.agent)?;
+    let report_text = read_report(&output_dir)?;
+    let parsed = report::parse_report(&report_text);
+    let idea = resolve_idea(&parsed, &output_dir, request.idea)?;
+    let mut analyzed = memory::load(&output_dir);
+    let look = live_look.gather(idea);
+    let system = prompts::system_prompt();
+    let user = prompts::user_payload(client::agent_label(&agent), idea, &look, &analyzed);
+    let response = client.complete(&agent, &system, &user)?;
+    let parsed_response = model::parse_response(&response).map_err(|err| {
+        format!("The Agent's response could not be used: {err}. Nothing was written.")
+    })?;
+    let dir = artifacts::pair_dir(&output_dir, &idea.name);
+    fs::create_dir_all(&dir)
+        .map_err(|err| format!("failed to create '{}': {err}", dir.display()))?;
+    fs::write(
+        artifacts::description_path(&dir),
+        &parsed_response.project_description,
+    )
+    .map_err(|err| {
+        format!(
+            "failed to write '{}': {err}",
+            artifacts::description_path(&dir).display()
+        )
+    })?;
+    fs::write(artifacts::backlog_path(&dir), &parsed_response.backlog).map_err(|err| {
+        format!(
+            "failed to write '{}': {err}",
+            artifacts::backlog_path(&dir).display()
+        )
+    })?;
+    memory::upsert(&mut analyzed, &idea.name, &parsed_response.standing);
+    memory::store(&output_dir, &analyzed)?;
+    let failed = look.not_succeeded_parts();
+    if failed.is_empty() {
+        println!("Live look: every part succeeded.");
+    } else {
+        println!("Live look not succeeded: {}.", failed.join(", "));
+    }
+    println!(
+        "Wrote the project description and the backlog for '{}' ({}); the Agent {} was asked once.",
+        idea.name,
+        idea.kind.label(),
+        client::agent_label(&agent)
+    );
+    println!(
+        "Project description: {}",
+        artifacts::description_path(&dir).display()
+    );
+    println!("Backlog: {}", artifacts::backlog_path(&dir).display());
+    println!(
+        "Analyzed ideas: {}",
+        artifacts::analyzed_path(&output_dir).display()
+    );
+    Ok(0)
+}
+
+fn read_report(output_dir: &Path) -> Result<String, String> {
+    let path = run_artifacts::report_path(output_dir);
+    fs::read_to_string(&path).map_err(|_| {
+        format!(
+            "No Idea report found at '{}'. Run 'knowledge ideas' first. {NOT_ASKED}",
+            path.display()
+        )
+    })
+}
+
+fn resolve_idea<'a>(
+    parsed: &'a ParsedReport,
+    output_dir: &Path,
+    name: &str,
+) -> Result<&'a ReportIdea, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(format!(
+            "The pass needs an Idea: pass --idea with the name of a published heading. {NOT_ASKED}"
+        ));
+    }
+    let matches: Vec<&ReportIdea> = parsed
+        .ideas
+        .iter()
+        .filter(|idea| names_match(&idea.name, name))
+        .collect();
+    match matches.len() {
+        1 => Ok(matches[0]),
+        0 => {
+            if parsed
+                .dropped_names
+                .iter()
+                .any(|dropped| names_match(dropped, name))
+            {
+                return Err(format!(
+                    "The Idea '{name}' is under Dropped Ideas in the current Idea report; a dropped name was never published. {NOT_ASKED}"
+                ));
+            }
+            let history = history::load_history(output_dir);
+            if history
+                .iter()
+                .any(|entry| names_match(&entry.name, name))
+            {
+                return Err(format!(
+                    "The name '{name}' appears only in the Idea history, not as a published heading in the current Idea report. {NOT_ASKED}"
+                ));
+            }
+            Err(format!(
+                "The Idea '{name}' is not a published heading in the current Idea report. {NOT_ASKED}"
+            ))
+        }
+        _ => Err(format!(
+            "The name '{name}' matches more than one published heading in the current Idea report. {NOT_ASKED}"
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ideas::model::Idea;
+    use crate::ideas::report::{render_report, ReportData};
+
+    const RESPONSE: &str = r##"{"project_description":"# Projektbeschreibung: Shelf\n\n## Problem\nNotizen gehen verloren.\n\n## Ansatz\nEin Regal.\n\n## Beurteilung\nDie Live-Recherche war nicht erfolgreich: eigene Repositories, öffentliche Projekte, vergebene Namen und abgedeckte Prämissen wurden nicht geprüft. Die Idee wird nicht als neu bezeichnet.","standing":"Die Live-Recherche war nicht erfolgreich; die Idee wird nicht als neu bezeichnet.","backlog":"# Backlog\n\n## Epic 1\n\n### Story 1 (mvp)\nAls Nutzer möchte ich Notizen ablegen, damit nichts verloren geht.\n\nAkzeptanzkriterien:\n- Notizen sind auffindbar."}"##;
+
+    struct FakeClient {
+        calls: usize,
+        body: String,
+        agent: String,
+        system: String,
+        user: String,
+    }
+
+    impl ModelClient for FakeClient {
+        fn complete(&mut self, agent: &str, system: &str, user: &str) -> Result<String, String> {
+            self.calls += 1;
+            self.agent = agent.to_string();
+            self.system = system.to_string();
+            self.user = user.to_string();
+            Ok(self.body.clone())
+        }
+    }
+
+    struct FakeLiveLook {
+        gathered: usize,
+        last_name: Option<String>,
+    }
+
+    impl LiveLook for FakeLiveLook {
+        fn gather(&mut self, idea: &ReportIdea) -> LiveLookOutcome {
+            self.gathered += 1;
+            self.last_name = Some(idea.name.clone());
+            LiveLookOutcome::all_not_succeeded("the stand-in live look did not succeed")
+        }
+    }
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!("kg-pass-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    fn fixture_idea(name: &str, articles: &[&str]) -> Idea {
+        Idea {
+            name: name.to_string(),
+            pitch: "A pitch".into(),
+            problem: "A problem".into(),
+            solution: "A solution".into(),
+            building_blocks: vec![],
+            target_group: "T".into(),
+            monetization: "M".into(),
+            mvp_scope: "V".into(),
+            effort: "E".into(),
+            rating: 4,
+            rating_rationale: "R".into(),
+            articles: articles.iter().map(|path| path.to_string()).collect(),
+            platform_fit: String::new(),
+            pair_evidence: vec![],
+            builds_on: String::new(),
+        }
+    }
+
+    fn write_report(output: &std::path::Path, ideas: &[Idea], dropped: &[(String, String)]) {
+        let text = render_report(&ReportData {
+            agent: "Grok",
+            articles: vec![
+                ("a.md".into(), "Alpha".into()),
+                ("b.md".into(), "Beta".into()),
+            ],
+            published: ideas,
+            dropped,
+            rejected_blocks: &[],
+            removed_articles: &[],
+            filter_hits: &[],
+            excluded_articles: vec![],
+            outside_articles: vec![],
+            max_ideas: 15,
+            over_cap: 0,
+        });
+        fs::create_dir_all(output).unwrap();
+        fs::write(run_artifacts::report_path(output), text).unwrap();
+    }
+
+    fn settings_for(root: &std::path::Path) -> Settings {
+        let mut settings = Settings::default();
+        settings.paths.articles_dir = root.join("articles");
+        settings.paths.database_path = root.join("knowledge.db");
+        settings.ideas.output_dir = root.join("out");
+        settings
+    }
+
+    fn client(body: &str) -> FakeClient {
+        FakeClient {
+            calls: 0,
+            body: body.to_string(),
+            agent: String::new(),
+            system: String::new(),
+            user: String::new(),
+        }
+    }
+
+    fn look() -> FakeLiveLook {
+        FakeLiveLook {
+            gathered: 0,
+            last_name: None,
+        }
+    }
+
+    fn run(
+        settings: &Settings,
+        agent: &str,
+        idea: &str,
+        client: &mut FakeClient,
+        look: &mut FakeLiveLook,
+    ) -> Result<u8, String> {
+        run_pass(
+            settings,
+            &PassRequest { agent, idea },
+            client,
+            look,
+        )
+    }
+
+    #[test]
+    fn a_published_single_article_idea_gets_its_pair_and_a_memory_entry() {
+        let root = scratch("single");
+        let settings = settings_for(&root);
+        let output = &settings.ideas.output_dir;
+        fs::create_dir_all(&settings.paths.articles_dir).unwrap();
+        fs::write(
+            settings.paths.articles_dir.join("a.md"),
+            "# Alpha\n\nAlpha body text.\n",
+        )
+        .unwrap();
+        write_report(output, &[fixture_idea("Shelf", &["a.md"])], &[]);
+        let mut client = client(RESPONSE);
+        let mut look = look();
+        let code = run(&settings, "grok", "Shelf", &mut client, &mut look).unwrap();
+        assert_eq!(code, 0);
+        assert_eq!(client.calls, 1);
+        assert_eq!(look.gathered, 1);
+        assert_eq!(look.last_name.as_deref(), Some("Shelf"));
+        let dir = artifacts::pair_dir(output, "Shelf");
+        let description = fs::read_to_string(artifacts::description_path(&dir)).unwrap();
+        assert!(description.starts_with("# Projektbeschreibung: Shelf"));
+        assert!(description.contains("## Beurteilung"));
+        let backlog = fs::read_to_string(artifacts::backlog_path(&dir)).unwrap();
+        assert!(backlog.contains("### Story 1 (mvp)"));
+        assert!(backlog.contains("Als Nutzer möchte ich Notizen ablegen"));
+        let memory = memory::load(output);
+        assert_eq!(memory.len(), 1);
+        assert_eq!(memory[0].name, "Shelf");
+        assert_eq!(
+            memory[0].standing,
+            "Die Live-Recherche war nicht erfolgreich; die Idee wird nicht als neu bezeichnet."
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_published_combination_is_written_up_the_same_way() {
+        let root = scratch("combination");
+        let settings = settings_for(&root);
+        let output = &settings.ideas.output_dir;
+        write_report(output, &[fixture_idea("Pair Tool", &["a.md", "b.md"])], &[]);
+        let mut client = client(RESPONSE);
+        let mut look = look();
+        let code = run(&settings, "zai", "Pair Tool", &mut client, &mut look).unwrap();
+        assert_eq!(code, 0);
+        assert_eq!(client.calls, 1);
+        assert_eq!(client.agent, "zai");
+        assert!(client.user.contains("\"kind\": \"Combination\""));
+        let dir = artifacts::pair_dir(output, "Pair Tool");
+        assert!(artifacts::description_path(&dir).is_file());
+        assert!(artifacts::backlog_path(&dir).is_file());
+        assert_eq!(memory::load(output).len(), 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_agent_is_asked_once_and_shown_the_idea_but_no_article_files() {
+        let root = scratch("payload");
+        let settings = settings_for(&root);
+        let output = &settings.ideas.output_dir;
+        let articles = &settings.paths.articles_dir;
+        fs::create_dir_all(articles).unwrap();
+        fs::write(
+            articles.join("a.md"),
+            "# Alpha\n\nARTICLE-BODY-MARKER never in the report\n",
+        )
+        .unwrap();
+        write_report(output, &[fixture_idea("Shelf", &["a.md"])], &[]);
+        let mut client = client(RESPONSE);
+        let mut look = look();
+        run(&settings, "grok", "Shelf", &mut client, &mut look).unwrap();
+        assert_eq!(client.calls, 1);
+        assert_eq!(client.agent, "grok");
+        let user = &client.user;
+        assert!(user.contains("### 1. Shelf (Single-article Idea)"));
+        assert!(user.contains("Pitch: A pitch"));
+        assert!(user.contains("- Alpha (`a.md`)"));
+        assert!(!user.contains("ARTICLE-BODY-MARKER"));
+        assert!(user.contains("not succeeded"));
+        assert!(user.contains("own_repositories"));
+        assert!(user.contains("public_projects"));
+        assert!(user.contains("taken_names"));
+        assert!(user.contains("covered_premises"));
+        let system = &client.system;
+        assert!(system.contains("Never call the Idea new"));
+        assert!(system.contains("did not succeed"));
+        assert!(system.contains("three epics and eighteen stories"));
+        assert!(system.contains("Stories 1-11 are the MVP"));
+        assert!(system.contains("Als … möchte ich …, damit …"));
+        assert!(system.contains("the problem, the approach"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_unknown_agent_writes_nothing_and_is_not_asked() {
+        let root = scratch("agent");
+        let settings = settings_for(&root);
+        let output = &settings.ideas.output_dir;
+        write_report(output, &[fixture_idea("Shelf", &["a.md"])], &[]);
+        let mut client = client(RESPONSE);
+        let mut look = look();
+        let error = run(&settings, "claude", "Shelf", &mut client, &mut look).unwrap_err();
+        assert!(error.contains("Unknown Agent 'claude'"));
+        assert!(error.contains("not asked"));
+        assert_eq!(client.calls, 0);
+        assert_eq!(look.gathered, 0);
+        assert!(!artifacts::pair_dir(output, "Shelf").exists());
+        assert!(memory::load(output).is_empty());
+        let empty = run(&settings, "", "Shelf", &mut client, &mut look).unwrap_err();
+        assert!(empty.contains("needs an Agent"));
+        assert_eq!(client.calls, 0);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_missing_idea_report_writes_nothing_and_is_not_asked() {
+        let root = scratch("missing");
+        let settings = settings_for(&root);
+        let output = &settings.ideas.output_dir;
+        let mut client = client(RESPONSE);
+        let mut look = look();
+        let error = run(&settings, "grok", "Shelf", &mut client, &mut look).unwrap_err();
+        assert!(error.contains("No Idea report found"));
+        assert!(error.contains("not asked"));
+        assert_eq!(client.calls, 0);
+        assert!(!output.join("analyzed").exists());
+        assert!(memory::load(output).is_empty());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_dropped_name_writes_nothing_and_is_not_asked() {
+        let root = scratch("dropped");
+        let settings = settings_for(&root);
+        let output = &settings.ideas.output_dir;
+        write_report(
+            output,
+            &[fixture_idea("Shelf", &["a.md"])],
+            &[(
+                "Gone".into(),
+                "name already in the Idea history (proposed on an earlier run)".into(),
+            )],
+        );
+        let mut client = client(RESPONSE);
+        let mut look = look();
+        let error = run(&settings, "grok", "Gone", &mut client, &mut look).unwrap_err();
+        assert!(error.contains("under Dropped Ideas"));
+        assert_eq!(client.calls, 0);
+        assert!(memory::load(output).is_empty());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_unpublished_name_writes_nothing_and_is_not_asked() {
+        let root = scratch("unpublished");
+        let settings = settings_for(&root);
+        let output = &settings.ideas.output_dir;
+        write_report(output, &[fixture_idea("Shelf", &["a.md"])], &[]);
+        run_artifacts::write_json(
+            &run_artifacts::history_path(output),
+            &serde_json::json!({
+                "ideas": [
+                    {"name": "History Only", "pitch": "p", "articles": ["a.md"], "building_blocks": []}
+                ]
+            }),
+        )
+        .unwrap();
+        let mut client = client(RESPONSE);
+        let mut look = look();
+        let history_error =
+            run(&settings, "grok", "History Only", &mut client, &mut look).unwrap_err();
+        assert!(history_error.contains("only in the Idea history"));
+        assert!(history_error.contains("not asked"));
+        let unknown_error = run(&settings, "grok", "Nothing", &mut client, &mut look).unwrap_err();
+        assert!(unknown_error.contains("not a published heading"));
+        assert!(unknown_error.contains("not asked"));
+        let empty_error = run(&settings, "grok", "  ", &mut client, &mut look).unwrap_err();
+        assert!(empty_error.contains("needs an Idea"));
+        assert_eq!(client.calls, 0);
+        assert!(!artifacts::pair_dir(output, "Shelf").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_match_is_case_insensitive() {
+        let root = scratch("case");
+        let settings = settings_for(&root);
+        let output = &settings.ideas.output_dir;
+        write_report(output, &[fixture_idea("Shelf", &["a.md"])], &[]);
+        let mut client = client(RESPONSE);
+        let mut look = look();
+        let code = run(&settings, "grok", "sHELF", &mut client, &mut look).unwrap();
+        assert_eq!(code, 0);
+        assert_eq!(look.last_name.as_deref(), Some("Shelf"));
+        let dir = artifacts::pair_dir(output, "Shelf");
+        assert!(dir.join("project-description.md").is_file());
+        assert_eq!(memory::load(output)[0].name, "Shelf");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_match_folds_unicode_case() {
+        let root = scratch("umlaut");
+        let settings = settings_for(&root);
+        let output = &settings.ideas.output_dir;
+        let report =
+            "## Ideas\n### 1. Überraschung (Single-article Idea)\n\nPitch: x\n";
+        fs::create_dir_all(output).unwrap();
+        fs::write(run_artifacts::report_path(output), report).unwrap();
+        let mut client = client(RESPONSE);
+        let mut look = look();
+        let code = run(&settings, "grok", "überraschung", &mut client, &mut look).unwrap();
+        assert_eq!(code, 0);
+        assert_eq!(look.last_name.as_deref(), Some("Überraschung"));
+        assert_eq!(memory::load(output)[0].name, "Überraschung");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_name_matching_two_published_headings_is_refused() {
+        let root = scratch("twin");
+        let settings = settings_for(&root);
+        let output = &settings.ideas.output_dir;
+        let report = "## Ideas\n### 1. Twin (Combination)\n\nPitch: a\n\n### 2. twin (Single-article Idea)\n\nPitch: b\n";
+        fs::create_dir_all(output).unwrap();
+        fs::write(run_artifacts::report_path(output), report).unwrap();
+        let mut client = client(RESPONSE);
+        let mut look = look();
+        let error = run(&settings, "grok", "Twin", &mut client, &mut look).unwrap_err();
+        assert!(error.contains("more than one published heading"));
+        assert_eq!(client.calls, 0);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_unusable_agent_response_writes_nothing() {
+        let root = scratch("unusable");
+        let settings = settings_for(&root);
+        let output = &settings.ideas.output_dir;
+        write_report(output, &[fixture_idea("Shelf", &["a.md"])], &[]);
+        let mut client = client("I am afraid I cannot do that.");
+        let mut look = look();
+        let error = run(&settings, "grok", "Shelf", &mut client, &mut look).unwrap_err();
+        assert!(error.contains("could not be used"));
+        assert_eq!(client.calls, 1);
+        assert!(!artifacts::pair_dir(output, "Shelf").exists());
+        assert!(memory::load(output).is_empty());
+        let _ = fs::remove_dir_all(&root);
+    }
+}

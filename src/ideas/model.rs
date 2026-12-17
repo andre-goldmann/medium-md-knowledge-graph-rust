@@ -111,7 +111,7 @@ pub struct ValidationOutcome {
     pub rejected_blocks: Vec<(String, String)>,
 }
 
-pub fn parse_model_response(text: &str) -> Result<Value, String> {
+pub fn parse_json_object(text: &str) -> Result<Value, String> {
     let mut stripped = text.trim().to_string();
     if stripped.starts_with("```") {
         let fence = regex::Regex::new(r"^```[a-zA-Z0-9_-]*\s*").expect("fence");
@@ -121,18 +121,24 @@ pub fn parse_model_response(text: &str) -> Result<Value, String> {
     }
     let start = stripped
         .find('{')
-        .ok_or_else(|| "the model response contains no JSON object".to_string())?;
+        .ok_or_else(|| "the response contains no JSON object".to_string())?;
     let mut decoder = serde_json::Deserializer::from_str(&stripped[start..]);
     let payload = Value::deserialize(&mut decoder)
-        .map_err(|err| format!("the model response is not valid JSON: {err}"))?;
-    let Value::Object(map) = &payload else {
-        return Err("the model response JSON has no 'ideas' key".to_string());
-    };
-    match map.get("ideas") {
-        Some(Value::Array(_)) => Ok(payload),
-        Some(_) => Err("the model response 'ideas' is not a list".to_string()),
-        None => Err("the model response JSON has no 'ideas' key".to_string()),
+        .map_err(|err| format!("the response is not valid JSON: {err}"))?;
+    if !payload.is_object() {
+        return Err("the response is not a JSON object".to_string());
     }
+    Ok(payload)
+}
+
+pub fn parse_model_response(text: &str) -> Result<Value, String> {
+    let payload = parse_json_object(text)?;
+    match payload.get("ideas") {
+        Some(Value::Array(_)) => (),
+        Some(_) => return Err("the model response 'ideas' is not a list".to_string()),
+        None => return Err("the model response JSON has no 'ideas' key".to_string()),
+    }
+    Ok(payload)
 }
 
 pub fn validate_ideas(

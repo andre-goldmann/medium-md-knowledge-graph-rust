@@ -5,6 +5,8 @@
 //! `report` prints one of those reports. `search` queries the FTS index.
 //! `eval` scores labeled pairs. `verify` scores the connection-validity
 //! benchmark. `ideas` asks one Agent for product Ideas from a current graph.
+//! `product-owner` takes one named Idea from the current Idea report to a
+//! project description and a backlog.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -74,6 +76,15 @@ enum Command {
         #[arg(long = "concept")]
         concepts: Vec<String>,
     },
+    /// Take one named Idea from the current Idea report to a project description and a backlog
+    ProductOwner {
+        /// The Agent to ask (required; accepted values: zai, grok)
+        #[arg(long, default_value = "")]
+        agent: String,
+        /// The name of the published Idea to write up
+        #[arg(long, default_value = "")]
+        idea: String,
+    },
 }
 
 fn main() -> ExitCode {
@@ -102,6 +113,9 @@ fn run(cli: Cli) -> Result<u8, String> {
             force,
             concepts,
         } => ideas_command(&settings, &agent, &after, force, &concepts),
+        Command::ProductOwner { agent, idea } => {
+            product_owner_command(&settings, &agent, &idea)
+        }
     }
 }
 
@@ -218,6 +232,21 @@ fn ideas_command(
             after,
         },
         &mut client,
+    )
+}
+
+fn product_owner_command(
+    settings: &knowledge::Settings,
+    agent: &str,
+    idea: &str,
+) -> Result<u8, String> {
+    let mut client = knowledge::ideas::LiveClient::from_settings(settings);
+    let mut live_look = knowledge::ideas::product_owner::NoLiveLook;
+    knowledge::ideas::product_owner::run_pass(
+        settings,
+        &knowledge::ideas::product_owner::PassRequest { agent, idea },
+        &mut client,
+        &mut live_look,
     )
 }
 

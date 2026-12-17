@@ -16,6 +16,7 @@ The Python checkout stays the source of Article files until `knowledge verify` p
 - `knowledge eval --pairs <file>` scores labeled pairs on stored `RELATED_TO` edges: precision, recall, and evidence quality. The default file is `fixtures/evals/labeled-pairs.yaml`.
 - `knowledge verify --pairs <file>` scores a connection-validity benchmark against a SQLite graph. The read is read-only. The default file is `fixtures/evals/connection-validity.pairs.jsonl`.
 - `knowledge ideas` proposes product Ideas from a current graph. `--agent` is `zai` or `grok` and is required. `--after` keeps Articles published on or after that day (default 1 January 2026). `--concept` is repeatable and restricts the Articles that ground Ideas. `--force` asks the Agent again when nothing is stale. The run refuses when the graph is missing or stale and writes `local-medium-out/`.
+- `knowledge product-owner` takes one Idea named with `--idea` from the current Idea report's Ideas heading — a Single-article Idea or a Combination, matched case-insensitively against exactly one published heading — and asks the Agent named with `--agent` (`zai` or `grok`) once for that Idea's German project description and backlog. The Idea is remembered in `local-medium-out/analyzed-ideas.json` with its standing; the pair lives in `local-medium-out/analyzed/<slug>/`. The pass refuses an unknown Agent, a missing Idea report, a dropped name, or a name that is not a published heading (including a name that exists only in Idea history), and it does not create a repository.
 - Every command accepts `--config` / `-c` (default `config/settings.yaml`).
 - Path search walks `LINKS_TO`, `RELATED_TO`, `SHARES_CONCEPT`, and `SEMANTICALLY_SIMILAR`. It stops at `traversal.max_hops` and drops a generic concept shortcut. `SEMANTICALLY_SIMILAR` stays. Agent tools in `agent` read that graph only when `features.phase4_agent_tools` is true.
 
@@ -45,6 +46,7 @@ cargo run -- eval --pairs fixtures/evals/labeled-pairs.yaml
 cargo run -- verify --pairs fixtures/synthetic/connection-validity.pairs.jsonl
 cargo run -- ideas --agent grok --after 01.01.2026 --concept kafka
 cargo run -- -c config/settings.yaml ideas --agent zai --force
+cargo run -- product-owner --agent grok --idea "Microservice Impact Map"
 ```
 
 `verify` needs a database at the path in `config/settings.yaml` (`data/knowledge.db`). Without one it stops and asks for `knowledge run`.

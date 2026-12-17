@@ -1,0 +1,4 @@
+{"id":"syn-strong","article_a":{"file":"alpha.md"},"article_b":{"file":"beta.md"},"label":"strongly_related","shared_concepts":["Angular"],"hard_negative":false}
+{"id":"syn-partial","article_a":{"file":"alpha.md"},"article_b":{"file":"gamma.md"},"label":"partially_related","shared_concepts":["Angular"],"hard_negative":false}
+{"id":"syn-unrelated","article_a":{"file":"beta.md"},"article_b":{"file":"gamma.md"},"label":"unrelated","shared_concepts":[],"hard_negative":true}
+{"id":"syn-missing","article_a":{"file":"alpha.md"},"article_b":{"file":"missing.md"},"label":"unrelated","shared_concepts":[],"hard_negative":false}

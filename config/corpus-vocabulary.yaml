@@ -1,0 +1,118 @@
+# Curated corpus vocabulary (v3, deterministic).
+# Ported from the corrected-vault study: curated from the automatic
+# proper-noun candidate list of the article corpus plus topic terms.
+# Extends config/concepts.yaml (approved vocabulary), which is loaded first
+# and wins on name clashes. Both files count as approved vocabulary.
+# cs: true = case-sensitive match (ambiguous everyday words such as
+# "cursor", "continue", "cargo" or "metal"). Plural and possessive forms
+# are matched automatically.
+concepts:
+  # --- products / tools ---
+  - {name: Claude Duet, category: technology, aliases: [Duet], cs: true}
+  - {name: Claude Apps, category: technology, aliases: []}
+  - {name: Claude Projects, category: technology, aliases: []}
+  - {name: Claude Meetings, category: technology, aliases: []}
+  - {name: Claude Opus, category: technology, aliases: [Opus 5.5, Claude Opus 5.5], cs: true}
+  - {name: Cowork, category: technology, aliases: [Claude Cowork], cs: true}
+  - {name: Claude Code Plugins, category: technology, aliases: [Claude Code plugin]}
+  - {name: Context7, category: technology, aliases: []}
+  - {name: Playwright, category: technology, aliases: []}
+  - {name: Chrome DevTools, category: technology, aliases: []}
+  - {name: GitHub Copilot, category: technology, aliases: [Copilot, GitHub Copilot Free], cs: true}
+  - {name: Cursor, category: technology, aliases: [], cs: true}
+  - {name: Windsurf, category: technology, aliases: [], cs: true}
+  - {name: Codex, category: technology, aliases: [], cs: true}
+  - {name: OpenCode, category: technology, aliases: []}
+  - {name: Cline, category: technology, aliases: [], cs: true}
+  - {name: Aider, category: technology, aliases: [], cs: true}
+  - {name: Kilo Code, category: technology, aliases: []}
+  - {name: Continue (Tool), category: technology, aliases: [Continue], cs: true, ctx: '(?<![.!?]\s)(?<!^)'}
+  - {name: VS Code, category: technology, aliases: [Visual Studio Code, VSCode]}
+  - {name: JetBrains, category: technology, aliases: [JetBrains IDEs]}
+  - {name: OpenRouter, category: technology, aliases: []}
+  - {name: Hoppscotch, category: technology, aliases: []}
+  - {name: Coolify, category: technology, aliases: []}
+  - {name: Umami, category: technology, aliases: []}
+  - {name: AFFiNE, category: technology, aliases: []}
+  - {name: Supabase, category: technology, aliases: []}
+  - {name: Gemini CLI, category: technology, aliases: []}
+  - {name: OpenClaw, category: technology, aliases: []}
+  - {name: AutoGPT, category: technology, aliases: []}
+  - {name: n8n, category: technology, aliases: []}
+  - {name: Dify, category: technology, aliases: []}
+  - {name: LangChain, category: technology, aliases: []}
+  - {name: LangGraph, category: technology, aliases: []}
+  - {name: RAGFlow, category: technology, aliases: []}
+  - {name: Firecrawl, category: technology, aliases: []}
+  - {name: ComfyUI, category: technology, aliases: []}
+  - {name: Stable Diffusion, category: technology, aliases: [Stable Diffusion WebUI]}
+  - {name: FFmpeg, category: technology, aliases: []}
+  - {name: Qiskit, category: technology, aliases: [Qiskit MCP Servers]}
+  - {name: ROS 2, category: technology, aliases: [ROS2]}
+  - {name: Unitree Go2, category: technology, aliases: []}
+  - {name: ESP32, category: technology, aliases: []}
+  - {name: OpenFOAM, category: technology, aliases: []}
+  - {name: CadQuery, category: technology, aliases: []}
+  - {name: REAPER, category: technology, aliases: [], cs: true}
+  - {name: Screenpipe, category: technology, aliases: []}
+  - {name: Scrapling, category: technology, aliases: []}
+  - {name: Browserbase, category: technology, aliases: [browser-base-mcp]}
+  - {name: Redis, category: technology, aliases: []}
+  - {name: SQLite, category: technology, aliases: []}
+  - {name: MongoDB, category: technology, aliases: []}
+  - {name: Pydantic, category: technology, aliases: []}
+  - {name: TypeScript, category: technology, aliases: []}
+  - {name: Swift, category: technology, aliases: [], cs: true}
+  - {name: Cargo, category: technology, aliases: [], cs: true}
+  - {name: Tokio, category: technology, aliases: []}
+  - {name: Metal, category: technology, aliases: [Metal kernel], cs: true}
+  - {name: Apple Silicon, category: technology, aliases: [Apple M5 Max, M5 Max]}
+  - {name: Qwen, category: technology, aliases: [Qwen4, Qwen4-35B-A3B]}
+  - {name: Inkling, category: technology, aliases: [Inkling-2-Mini], cs: true}
+  - {name: Notion, category: technology, aliases: [], cs: true}
+  - {name: Figma, category: technology, aliases: []}
+  - {name: Bash, category: technology, aliases: [Unix shell, execute_bash]}
+  # --- topics / techniques ---
+  - {name: MCP Server, category: concept, aliases: [MCP servers]}
+  - {name: Agent Harness, category: concept, aliases: [model harness, AI model harness, Freehand Harness]}
+  - {name: Tool Calling, category: concept, aliases: [tool-calling, function calling, tool use]}
+  - {name: RAG, category: concept, aliases: [retrieval-augmented generation, retrieval augmented generation]}
+  - {name: Vector Database, category: concept, aliases: [vector store, vector DB]}
+  - {name: Embeddings, category: concept, aliases: [embedding]}
+  - {name: Multi-Agent System, category: concept, aliases: [multi-agent, multi-agent systems]}
+  - {name: Subagents, category: concept, aliases: [subagent, sub-agent, sub-agents]}
+  - {name: Agent Memory, category: concept, aliases: [persistent memory, long-term memory, cross-session memory]}
+  - {name: Prompt Engineering, category: concept, aliases: [prompting, system prompt]}
+  - {name: Acceptance Criteria, category: concept, aliases: []}
+  - {name: Token Budget, category: concept, aliases: []}
+  - {name: Effort Levels, category: concept, aliases: [effort level]}
+  - {name: Context Window, category: concept, aliases: []}
+  - {name: Code Review, category: concept, aliases: [code reviews]}
+  - {name: Autocomplete, category: concept, aliases: [code completion]}
+  - {name: Coding Agent, category: concept, aliases: [AI coding agent, coding assistant, AI coding tools]}
+  - {name: Local LLM, category: concept, aliases: [local model, local models, local AI]}
+  - {name: Open Source, category: concept, aliases: [open-source]}
+  - {name: Self-Hosting, category: concept, aliases: [self-hosted]}
+  - {name: Agent Evaluation, category: concept, aliases: [evals]}
+  - {name: Sandbox, category: concept, aliases: [sandboxing, sandboxed]}
+  - {name: Human Approval, category: concept, aliases: [human-in-the-loop, approval]}
+  - {name: Browser Automation, category: concept, aliases: [headless browser]}
+  - {name: Workflow Automation, category: concept, aliases: [workflow orchestration]}
+  - {name: Hallucination, category: concept, aliases: [hallucinations, hallucinate]}
+  - {name: Ownership (Rust), category: concept, aliases: [ownership, borrow checker, borrowing]}
+  - {name: Error Handling, category: concept, aliases: []}
+  - {name: Concurrency, category: concept, aliases: []}
+  - {name: Traits (Rust), category: concept, aliases: [traits]}
+  - {name: Batching, category: concept, aliases: [batched, batch inference, multi-slot batching]}
+  - {name: KV Cache, category: concept, aliases: [KV-cache]}
+  - {name: Memory Bandwidth, category: concept, aliases: []}
+  - {name: Mixture of Experts, category: concept, aliases: [Mixture-of-Experts, MoE]}
+  - {name: Quantization, category: concept, aliases: [quantized]}
+  - {name: Lanchester Square Law, category: concept, aliases: [Lanchester, square law]}
+  - {name: Air Superiority, category: concept, aliases: [air supremacy]}
+  - {name: Air Power, category: concept, aliases: []}
+  - {name: Battle of Britain, category: concept, aliases: []}
+  - {name: Luftwaffe, category: concept, aliases: []}
+  - {name: Fighter Command, category: concept, aliases: []}
+  - {name: Wargame, category: concept, aliases: [wargaming]}
+  - {name: Simulation, category: concept, aliases: []}

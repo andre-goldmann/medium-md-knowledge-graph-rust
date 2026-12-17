@@ -1,0 +1,22 @@
+[package]
+name = "knowledge"
+version = "0.1.0"
+edition = "2021"
+description = "Offline-first knowledge graph for Medium articles saved as Markdown"
+publish = false
+license = ""
+
+[[bin]]
+name = "knowledge"
+path = "src/main.rs"
+
+[dependencies]
+chrono = "0.4.46"
+clap = { version = "4", features = ["derive"] }
+fancy-regex = "0.14"
+regex = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+sha2 = "0.11.3"

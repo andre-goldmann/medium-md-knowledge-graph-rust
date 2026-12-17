@@ -1,0 +1,133 @@
+# Controlled concept vocabulary and alias normalization rules.
+# Used by spaCy EntityRuler and extraction/normalization.py.
+
+concepts:
+  # --- AI / LLM tooling: the dominant domain of the current corpus ---
+
+  - name: MCP
+    category: technology
+    aliases:
+      - Model Context Protocol
+
+  - name: Claude
+    category: technology
+    aliases:
+      - Claude AI
+
+  - name: Claude Code
+    category: technology
+    aliases: []
+
+  - name: CLAUDE.md
+    category: technology
+    aliases: []
+
+  - name: Anthropic
+    category: technology
+    aliases: []
+
+  - name: OpenAI
+    category: technology
+    aliases: []
+
+  - name: Gemini
+    category: technology
+    aliases: []
+
+  - name: AI
+    category: technology
+    aliases:
+      - artificial intelligence
+
+  - name: AI Agents
+    category: concept
+    aliases: []
+
+  - name: LLM
+    category: technology
+    aliases:
+      - LLMs
+      - large language model
+
+  - name: API
+    category: technology
+    aliases: []
+
+  - name: GitHub
+    category: technology
+    aliases: []
+
+  - name: Python
+    category: technology
+    aliases: []
+
+  - name: JavaScript
+    category: technology
+    aliases: []
+
+  - name: Rust
+    category: technology
+    aliases: []
+
+  - name: Linux
+    category: technology
+    aliases: []
+
+  - name: GPU
+    category: technology
+    aliases: []
+
+  - name: Ollama
+    category: technology
+    aliases: []
+
+  - name: Microsoft
+    category: technology
+    aliases: []
+
+  # --- Backend / architecture: original controlled vocabulary ---
+
+  - name: Apache Kafka
+    category: technology
+    aliases:
+      - Kafka
+
+  - name: Spring Boot
+    category: technology
+    aliases: []
+
+  - name: PostgreSQL
+    category: technology
+    aliases:
+      - Postgres
+
+  - name: Docker
+    category: technology
+    aliases: []
+
+  - name: Kubernetes
+    category: technology
+    aliases:
+      - K8s
+
+  - name: Angular
+    category: technology
+    aliases: []
+
+  - name: Microservices
+    category: architecture
+    aliases: []
+
+  - name: Event-Driven Architecture
+    category: architecture
+    aliases:
+      - EDA
+
+  - name: Domain-Driven Design
+    category: architecture
+    aliases:
+      - DDD
+
+  - name: Clean Architecture
+    category: architecture
+    aliases: []

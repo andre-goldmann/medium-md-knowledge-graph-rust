@@ -1,0 +1,104 @@
+# Pipeline configuration for Medium Markdown Knowledge Graph.
+# v4: relationship thresholds calibrated on the labeled-pair benchmark
+# (articles/evals/labeled-pairs.yaml) following the corrected-vault study.
+
+paths:
+  articles_dir: articles
+  concepts_dir: concepts
+  # Standalone Obsidian vault written by the export stage (article notes,
+  # concept pages, graph.json, pair-scores.json, README, .obsidian config).
+  vault_dir: vault
+  database_path: data/knowledge.db
+  embeddings_path: data/embeddings.npy
+  concepts_config: config/concepts.yaml
+  # Curated corpus vocabulary (corpus-specific concepts and aliases); merged
+  # with the approved vocabulary, which wins on name clashes.
+  corpus_vocabulary_config: config/corpus-vocabulary.yaml
+  # Subfolders of articles/ that are not articles (eval fixtures and
+  # benchmark data must never be ingested).
+  exclude_dirs: [evals]
+
+pipeline:
+  # Manual bump triggers full reprocessing of every article on the next run.
+  # v4: multi-word Concepts match a trailing singular (ADR 0002), so a
+  # pipeline run re-matches Articles whose files did not change.
+  processing_version: "v4"
+
+chunking:
+  target_tokens: 190
+  overlap_tokens: 30
+  max_tokens: 256
+  min_tokens: 20
+
+extraction:
+  spacy_model: en_core_web_sm
+  max_candidate_noun_phrases: 20
+
+embeddings:
+  model_name: sentence-transformers/all-MiniLM-L6-v2
+  device: cpu
+  batch_size: 16
+  normalize: true
+
+relationships:
+  top_k_chunk_matches: 3
+  concepts:
+    # Salient concepts drive edges: mentioned >= salient_min_count times in
+    # one article or in a heading. Generic concepts (df/N above
+    # generic_df_ratio) never drive RELATED_TO/SHARES_CONCEPT edges.
+    salient_min_count: 2
+    generic_df_ratio: 0.5
+  shares_concept:
+    # Specific (non-generic) shared concepts with either enough IDF weight
+    # (sum of log(N/df) over shared specific concepts) or several concepts.
+    minimum_idf_sum: 1.2
+    minimum_specific_concepts: 2
+  related_to:
+    # Tiered synthesis (rules fire independently, evidence lists all fired):
+    # - strong_semantic_similarity: article similarity >= 0.58
+    # - specific_concepts_plus_similarity: similarity >= 0.55 and specific
+    #   IDF sum >= 2.5
+    # - multi_concept_overlap: similarity >= 0.45, >= 3 specific shared
+    #   concepts, IDF sum >= 2.5
+    # - explicit_link: resolved internal link between the articles
+    minimum_semantic_similarity: 0.58
+    overlap_rule:
+      minimum_semantic_similarity: 0.55
+      minimum_idf_sum: 2.5
+    multi_concept_rule:
+      minimum_semantic_similarity: 0.45
+      minimum_shared_concepts: 3
+      minimum_idf_sum: 2.5
+  similar_to:
+    minimum_chunk_similarity: 0.5
+    # Article score = mean of the top-3 cross-article chunk matches; observed
+    # maximum ~0.69 on the labeled corpus, so 0.55 keeps genuinely similar
+    # article pairs as SEMANTICALLY_SIMILAR edges.
+    minimum_article_similarity: 0.55
+
+export:
+  related_top_n: 10
+
+traversal:
+  max_hops: 4
+  max_concept_degree: 50
+
+features:
+  phase4_agent_tools: false
+
+# The ideas command asks one Agent named on the command (--agent zai asks
+# z.ai through the installed pi CLI). There is no local endpoint to
+# configure; leftover keys from an old config are ignored.
+ideas:
+  # The z.ai model id pi is asked with (there is no --model flag).
+  zai_model: glm-5.4
+  # Idea artifacts (idea-report.md, ideas.json, idea-history.json,
+  # article-briefs.json, idea-run-state.json); never inside the articles dir.
+  output_dir: local-medium-out
+  # Report language for proposals and briefs: "en" or "de".
+  language: en
+  # Maximum published Ideas per run, highest rating first.
+  max_ideas: 15
+  # The platform platform-fit sentences refer to; a change re-runs the model.
+  platform_description: "the existing sales platform of about 25 Spring Boot services and 2 Angular frontends"
+  request_timeout_seconds: 600

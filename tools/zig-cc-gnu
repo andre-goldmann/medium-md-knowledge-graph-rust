@@ -1,0 +1,27 @@
+#!/bin/bash
+# Compile and link with Zig's bundled glibc. This machine has Rust but no gcc.
+# cc-rs passes a Rust target triple that Zig rejects, so those flags are dropped.
+ZIG="${ZIG:-$HOME/.local/zig}"
+if [[ ! -x "$ZIG" ]]; then
+  echo "zig is required at $ZIG (or set ZIG). Download 0.17.1 from https://ziglang.org/download/" >&2
+  exit 1
+fi
+args=(-target x86_64-linux-gnu)
+skip=0
+for arg in "$@"; do
+  if [[ $skip -eq 1 ]]; then
+    skip=0
+    continue
+  fi
+  case "$arg" in
+    -target)
+      skip=1
+      ;;
+    --target=*)
+      ;;
+    *)
+      args+=("$arg")
+      ;;
+  esac
+done
+exec "$ZIG" cc "${args[@]}"

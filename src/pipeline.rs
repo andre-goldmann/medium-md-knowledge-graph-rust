@@ -1,0 +1,528 @@
+//! Pipeline stages 1–6. Concept pages and the Obsidian vault are still the
+//! export stage, so a run writes the database and the embedding matrix and
+//! says so.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
+
+use crate::candidates::noun_phrases;
+use crate::chunk::{self, Chunk};
+use crate::embed::{self, EMBEDDING_DIM};
+use crate::graph_store::{self, NOUN_PHRASE, VOCAB_MATCH};
+use crate::parse::{self, ParsedArticle};
+use crate::relationships::{self, ConceptMentionStats};
+use crate::settings::Settings;
+use crate::similarity::{self, ChunkMeta};
+use crate::vocab::{self, ConceptSpec};
+
+#[derive(Clone, Debug, Default)]
+pub struct RunStats {
+    pub scanned: usize,
+    pub processed: usize,
+    pub skipped: usize,
+    pub removed: usize,
+    pub chunks_stored: usize,
+    pub embeddings_encoded: usize,
+    pub embeddings_cached: usize,
+    pub concepts_stored: i64,
+    pub candidate_concepts: usize,
+    pub chunk_similarity_pairs: usize,
+    pub relationships: usize,
+}
+
+pub fn run_pipeline(
+    settings: &Settings,
+    force: bool,
+    encode: &mut dyn FnMut(&[String]) -> Result<Vec<Vec<f32>>, String>,
+) -> Result<RunStats, String> {
+    let articles_dir = &settings.paths.articles_dir;
+    if !articles_dir.is_dir() {
+        return Err(format!(
+            "Configured articles_dir '{}' does not exist or is not a directory.",
+            articles_dir.display()
+        ));
+    }
+    let vocabulary = vocab::load_merged_vocabulary(
+        &settings.paths.concepts_config,
+        Some(&settings.paths.corpus_vocabulary_config),
+    )?;
+    let matchers = vocab::build_matchers(&vocabulary)?;
+    let alias_index = vocab::build_alias_index(&vocabulary);
+    let files = scan_articles(articles_dir, &settings.paths.exclude_dirs);
+    let mut hashes = BTreeMap::new();
+    for path in &files {
+        let rel = rel_path(articles_dir, path);
+        hashes.insert(rel, sha256_file(path)?);
+    }
+    let mut stats = RunStats {
+        scanned: hashes.len(),
+        ..RunStats::default()
+    };
+    let conn = graph_store::connect(&settings.paths.database_path)?;
+    let mut concept_ids = BTreeMap::new();
+    for spec in &vocabulary {
+        let id = graph_store::upsert_concept(&conn, &spec.name, &spec.category, "approved", &spec.aliases)?;
+        concept_ids.insert(spec.name.clone(), id);
+    }
+    let model_version = settings.embeddings.model_name.clone();
+    let processing_version = settings.pipeline.processing_version.clone();
+    let mut to_process = Vec::new();
+    for (path, hash) in &hashes {
+        if !force && graph_store::state_matches(&conn, path, hash, &model_version, &processing_version)? {
+            stats.skipped += 1;
+        } else {
+            to_process.push(path.clone());
+        }
+    }
+    let keep: Vec<String> = hashes.keys().cloned().collect();
+    stats.removed = graph_store::delete_missing(&conn, &keep)?;
+
+    let mut parsed_by_path = BTreeMap::new();
+    let mut articles_by_path = BTreeMap::new();
+    for article in crate::storage::list_article_paths(&conn)? {
+        articles_by_path.insert(article.path, article.id);
+    }
+    for rel in &to_process {
+        let text = fs::read_to_string(articles_dir.join(rel))
+            .map_err(|err| format!("failed to read '{rel}': {err}"))?;
+        let parsed = parse::parse_article(rel, &text);
+        let id = graph_store::upsert_article(
+            &conn,
+            rel,
+            hashes.get(rel).map(String::as_str).unwrap_or(""),
+            &parsed.title,
+            &parsed.frontmatter.author,
+            &parsed.frontmatter.source_url,
+            &parsed.frontmatter.published_at,
+            &parsed.frontmatter.tags,
+            &parsed.frontmatter.reading_time,
+            &parsed.frontmatter.post_id,
+            &parsed.frontmatter.email_digest_subject,
+        )?;
+        articles_by_path.insert(rel.clone(), id);
+        parsed_by_path.insert(rel.clone(), parsed);
+    }
+    let all_paths: Vec<String> = articles_by_path.keys().cloned().collect();
+    let categories: BTreeMap<&str, &str> = vocabulary.iter().map(|spec| (spec.name.as_str(), spec.category.as_str())).collect();
+    for rel in &to_process {
+        let parsed = parsed_by_path.get(rel).unwrap();
+        let article_id = articles_by_path[rel];
+        let chunks = chunk::chunk_prose(&parsed.prose_blocks, &settings.chunking, &chunk::whitespace_tokens);
+        let stored = graph_store::replace_chunks(
+            &conn,
+            article_id,
+            &chunks
+                .iter()
+                .map(|chunk| (chunk.position, chunk.heading_path.clone(), chunk.text.clone(), chunk.token_count))
+                .collect::<Vec<_>>(),
+        )?;
+        stats.chunks_stored += stored.len();
+        store_mentions(
+            &conn,
+            article_id,
+            parsed,
+            &chunks,
+            &stored,
+            &matchers,
+            &vocabulary,
+            &categories,
+            &alias_index,
+            &mut concept_ids,
+            settings.relationships.salient_min_count,
+            settings.extraction.max_candidate_noun_phrases,
+            &processing_version,
+            &mut stats,
+        )?;
+        let links = parse::resolve_links(parsed, &all_paths);
+        let rows: Vec<(String, String, String, String, Option<i64>, Option<String>)> = links
+            .into_iter()
+            .map(|link| {
+                let target_id = link
+                    .target_article_path
+                    .as_ref()
+                    .and_then(|path| articles_by_path.get(path).copied());
+                (
+                    link.link_type,
+                    link.target,
+                    link.label,
+                    link.source_heading_path,
+                    target_id,
+                    link.target_article_path,
+                )
+            })
+            .collect();
+        graph_store::replace_links(&conn, article_id, &rows, &processing_version)?;
+        graph_store::record_state(
+            &conn,
+            rel,
+            hashes.get(rel).map(String::as_str).unwrap_or(""),
+            &["1", "2", "3", "4"],
+            &model_version,
+            &processing_version,
+        )?;
+        stats.processed += 1;
+    }
+
+    let chunk_rows = graph_store::list_chunks(&conn)?;
+    let inputs: Vec<String> = chunk_rows
+        .iter()
+        .map(|chunk| embed::embedding_input(&chunk.heading_path, &chunk.text))
+        .collect();
+    let matrix = embed_matrix(&conn, &inputs, &model_version, encode, &mut stats)?;
+    for (index, chunk) in chunk_rows.iter().enumerate() {
+        graph_store::set_embedding_index(&conn, chunk.id, index as i64)?;
+    }
+    graph_store::save_npy(&settings.paths.embeddings_path, &matrix)?;
+
+    let meta: Vec<ChunkMeta> = chunk_rows
+        .iter()
+        .map(|chunk| ChunkMeta {
+            chunk_id: chunk.id,
+            article_id: chunk.article_id,
+            heading_path: chunk.heading_path.clone(),
+        })
+        .collect();
+    let matrix_f64: Vec<Vec<f64>> = matrix
+        .iter()
+        .map(|row| row.iter().map(|value| *value as f64).collect())
+        .collect();
+    let pairs = similarity::compute_article_pair_matches(
+        &matrix_f64,
+        &meta,
+        settings.relationships.top_k_chunk_matches,
+        settings.relationships.minimum_chunk_similarity,
+    );
+    let mut similarity_rows = Vec::new();
+    for pair in &pairs {
+        for item in &pair.matches {
+            similarity_rows.push((item.source_chunk_id, item.target_chunk_id, item.score));
+        }
+    }
+    stats.chunk_similarity_pairs = similarity_rows.len();
+    let mut details = graph_store::concept_details(&conn)?;
+    for article_id in graph_store::article_ids(&conn)? {
+        details.entry(article_id).or_default();
+    }
+    let links = graph_store::resolved_links(&conn)?;
+    let built = relationships::build_relationships(
+        &pairs,
+        &details,
+        &links,
+        &(&settings.relationships).into(),
+        &processing_version,
+    );
+    graph_store::replace_relationships(&conn, &built.records)?;
+    graph_store::replace_similarities(&conn, &similarity_rows, &model_version, &processing_version)?;
+    graph_store::rebuild_fts(&conn)?;
+    stats.relationships = built.records.len();
+    stats.concepts_stored = graph_store::count_concepts(&conn)?;
+    let _ = ConceptMentionStats::default();
+    Ok(stats)
+}
+
+fn store_mentions(
+    conn: &rusqlite::Connection,
+    article_id: i64,
+    parsed: &ParsedArticle,
+    chunks: &[Chunk],
+    stored: &[(i64, usize, String, String)],
+    matchers: &[vocab::ConceptMatcher],
+    vocabulary: &[ConceptSpec],
+    categories: &BTreeMap<&str, &str>,
+    alias_index: &BTreeMap<String, String>,
+    concept_ids: &mut BTreeMap<String, i64>,
+    salient_min_count: i64,
+    max_candidates: i64,
+    processing_version: &str,
+    stats: &mut RunStats,
+) -> Result<(), String> {
+    let _ = (chunks, vocabulary);
+    let mut mentions: BTreeMap<String, (i64, bool, Vec<String>)> = BTreeMap::new();
+    let blocks = std::iter::once(parse::ProseBlock {
+        heading_path: String::new(),
+        text: parsed.title.clone(),
+        raw_line: format!("# {}", parsed.title),
+        kind: "heading".into(),
+    })
+    .chain(parsed.prose_blocks.iter().cloned());
+    for block in blocks {
+        let hits = vocab::find_mentions(&block.text, matchers)?;
+        for hit in hits {
+            let entry = mentions.entry(hit.concept).or_insert((0, false, Vec::new()));
+            entry.0 += 1;
+            if block.kind == "heading" {
+                entry.1 = true;
+            }
+            if entry.2.len() < 2 && parsed.raw_text.contains(&block.raw_line) && !entry.2.contains(&block.raw_line) {
+                let mut quote = block.raw_line.trim().to_string();
+                if quote.len() > 240 {
+                    let mut end = 240;
+                    while end > 0 && !quote.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    quote.truncate(end);
+                }
+                if quote.len() >= 12 {
+                    entry.2.push(quote);
+                }
+            }
+        }
+    }
+    let mut rows = Vec::new();
+    for (name, (frequency, in_heading, quotes)) in &mentions {
+        let id = concept_id(conn, concept_ids, name, categories.get(name.as_str()).copied().unwrap_or("concept"), "approved")?;
+        rows.push((id, *frequency, *in_heading, *frequency >= salient_min_count || *in_heading, quotes.clone()));
+    }
+    let mut tag_ids = Vec::new();
+    for tag in &parsed.frontmatter.tags {
+        if let Some(canonical) = alias_index.get(&vocab::normalize_label(tag)) {
+            tag_ids.push(concept_id(
+                conn,
+                concept_ids,
+                canonical,
+                categories.get(canonical.as_str()).copied().unwrap_or("concept"),
+                "approved",
+            )?);
+        }
+    }
+    graph_store::replace_article_mentions(conn, article_id, &rows, &tag_ids, processing_version)?;
+
+    for (chunk_id, _, _, text) in stored {
+        let hits = vocab::find_mentions(text, matchers)?;
+        let mut counts: BTreeMap<String, i64> = BTreeMap::new();
+        for hit in hits {
+            *counts.entry(hit.concept).or_insert(0) += 1;
+        }
+        for (name, frequency) in counts {
+            let id = concept_id(conn, concept_ids, &name, categories.get(name.as_str()).copied().unwrap_or("concept"), "approved")?;
+            graph_store::add_chunk_mention(conn, *chunk_id, id, frequency, VOCAB_MATCH, processing_version)?;
+        }
+    }
+
+    let mut candidate_counts: BTreeMap<String, (i64, Vec<(i64, i64)>)> = BTreeMap::new();
+    for (chunk_id, _, _, text) in stored {
+        let mut seen_in_chunk: BTreeMap<String, i64> = BTreeMap::new();
+        for phrase in noun_phrases(text) {
+            let normalized = vocab::normalize_label(&phrase);
+            if normalized.is_empty() || alias_index.contains_key(&normalized) {
+                continue;
+            }
+            *seen_in_chunk.entry(normalized).or_insert(0) += 1;
+        }
+        for (name, frequency) in seen_in_chunk {
+            let entry = candidate_counts.entry(name).or_insert((0, Vec::new()));
+            entry.0 += frequency;
+            entry.1.push((*chunk_id, frequency));
+        }
+    }
+    let mut ranked: Vec<(String, i64, Vec<(i64, i64)>)> = candidate_counts
+        .into_iter()
+        .filter(|(_, (frequency, _))| *frequency >= 2)
+        .map(|(name, (frequency, chunks))| (name, frequency, chunks))
+        .collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    ranked.truncate(max_candidates.max(0) as usize);
+    for (name, _, chunks) in ranked {
+        let id = concept_id(conn, concept_ids, &name, "candidate", "candidate")?;
+        stats.candidate_concepts += 1;
+        for (chunk_id, frequency) in chunks {
+            graph_store::add_chunk_mention(conn, chunk_id, id, frequency, NOUN_PHRASE, processing_version)?;
+        }
+    }
+    Ok(())
+}
+
+fn concept_id(
+    conn: &rusqlite::Connection,
+    cache: &mut BTreeMap<String, i64>,
+    name: &str,
+    category: &str,
+    status: &str,
+) -> Result<i64, String> {
+    if let Some(id) = cache.get(name) {
+        return Ok(*id);
+    }
+    let id = graph_store::upsert_concept(conn, name, category, status, &[])?;
+    cache.insert(name.to_string(), id);
+    Ok(id)
+}
+
+fn embed_matrix(
+    conn: &rusqlite::Connection,
+    inputs: &[String],
+    model_version: &str,
+    encode: &mut dyn FnMut(&[String]) -> Result<Vec<Vec<f32>>, String>,
+    stats: &mut RunStats,
+) -> Result<Vec<Vec<f32>>, String> {
+    if inputs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let hashes: Vec<String> = inputs.iter().map(|text| sha256_text(text)).collect();
+    let mut matrix = vec![vec![0.0; EMBEDDING_DIM]; inputs.len()];
+    let mut misses = Vec::new();
+    for (index, hash) in hashes.iter().enumerate() {
+        if let Some(bytes) = graph_store::cache_get(conn, model_version, hash)? {
+            if bytes.len() == EMBEDDING_DIM * 4 {
+                let mut row = vec![0.0; EMBEDDING_DIM];
+                for (slot, chunk) in row.iter_mut().zip(bytes.chunks_exact(4)) {
+                    *slot = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+                }
+                matrix[index] = row;
+                stats.embeddings_cached += 1;
+                continue;
+            }
+        }
+        misses.push(index);
+    }
+    if !misses.is_empty() {
+        let texts: Vec<String> = misses.iter().map(|index| inputs[*index].clone()).collect();
+        let encoded = encode(&texts)?;
+        if encoded.len() != misses.len() {
+            return Err(format!(
+                "encoder returned {} vectors for {} chunks",
+                encoded.len(),
+                misses.len()
+            ));
+        }
+        for (row_index, index) in misses.iter().enumerate() {
+            let row = normalize_dim(&encoded[row_index]);
+            let mut bytes = Vec::with_capacity(row.len() * 4);
+            for value in &row {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
+            graph_store::cache_put(conn, model_version, &hashes[*index], row.len() as i64, &bytes)?;
+            matrix[*index] = row;
+        }
+        stats.embeddings_encoded += misses.len();
+    }
+    Ok(matrix.into_iter().map(|row| embed::l2_normalize(&row)).collect())
+}
+
+fn normalize_dim(row: &[f32]) -> Vec<f32> {
+    let mut out = row.to_vec();
+    out.resize(EMBEDDING_DIM, 0.0);
+    out.truncate(EMBEDDING_DIM);
+    out
+}
+
+fn scan_articles(dir: &Path, exclude: &[String]) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let excluded: BTreeSet<&str> = exclude.iter().map(String::as_str).collect();
+    walk(dir, dir, &excluded, &mut files);
+    files.sort();
+    files
+}
+
+fn walk(root: &Path, dir: &Path, exclude: &BTreeSet<&str>, files: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with('.') || exclude.contains(name.as_ref()) {
+            continue;
+        }
+        if path.is_dir() {
+            walk(root, &path, exclude, files);
+        } else if path.extension().and_then(|ext| ext.to_str()) == Some("md") {
+            files.push(path);
+        }
+    }
+}
+
+fn rel_path(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .components()
+        .map(|component| component.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn sha256_file(path: &Path) -> Result<String, String> {
+    let bytes = fs::read(path).map_err(|err| format!("failed to read '{}': {err}", path.display()))?;
+    Ok(sha256_text_bytes(&bytes))
+}
+
+fn sha256_text(text: &str) -> String {
+    sha256_text_bytes(text.as_bytes())
+}
+
+fn sha256_text_bytes(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::load_settings;
+
+    #[test]
+    fn a_small_article_is_stored_without_calling_minilm() {
+        let root = std::env::temp_dir().join(format!("kg-run-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("articles")).unwrap();
+        fs::create_dir_all(root.join("config")).unwrap();
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        fs::copy(manifest.join("config/settings.yaml"), root.join("config/settings.yaml")).unwrap();
+        fs::copy(manifest.join("config/concepts.yaml"), root.join("config/concepts.yaml")).unwrap();
+        fs::copy(
+            manifest.join("config/corpus-vocabulary.yaml"),
+            root.join("config/corpus-vocabulary.yaml"),
+        )
+        .unwrap();
+        let mut settings_text = fs::read_to_string(root.join("config/settings.yaml")).unwrap();
+        settings_text = settings_text
+            .replace("articles_dir: articles", "articles_dir: articles")
+            .replace("database_path: data/knowledge.db", "database_path: data/knowledge.db");
+        let articles = root.join("articles");
+        let database = root.join("data").join("knowledge.db");
+        let embeddings = root.join("data").join("embeddings.npy");
+        settings_text = settings_text
+            .replace("articles_dir: articles", &format!("articles_dir: {}", articles.display()))
+            .replace(
+                "database_path: data/knowledge.db",
+                &format!("database_path: {}", database.display()),
+            )
+            .replace(
+                "embeddings_path: data/embeddings.npy",
+                &format!("embeddings_path: {}", embeddings.display()),
+            )
+            .replace(
+                "concepts_config: config/concepts.yaml",
+                &format!("concepts_config: {}", root.join("config/concepts.yaml").display()),
+            )
+            .replace(
+                "corpus_vocabulary_config: config/corpus-vocabulary.yaml",
+                &format!(
+                    "corpus_vocabulary_config: {}",
+                    root.join("config/corpus-vocabulary.yaml").display()
+                ),
+            );
+        fs::write(root.join("config/settings.yaml"), settings_text).unwrap();
+        fs::write(
+            root.join("articles/personal-ai-agent.md"),
+            "# Personal\n\nA Personal AI Agent keeps the local notes and the private history of every conversation the operator starts on this machine during the week.\n",
+        )
+        .unwrap();
+        let settings = load_settings(&root.join("config/settings.yaml")).unwrap();
+        let mut encode = |_texts: &[String]| -> Result<Vec<Vec<f32>>, String> {
+            Ok(vec![vec![1.0; EMBEDDING_DIM]])
+        };
+        let stats = run_pipeline(&settings, true, &mut encode).unwrap();
+        assert_eq!(stats.processed, 1);
+        assert!(stats.chunks_stored >= 1);
+        assert!(stats.concepts_stored > 0);
+        let _ = fs::remove_dir_all(&root);
+    }
+}

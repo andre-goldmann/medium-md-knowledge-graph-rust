@@ -1,0 +1,82 @@
+# Starter labeled pairs for `knowledge eval --pairs articles/evals/labeled-pairs.yaml`
+# Labels below are guesses from article titles — review and adjust before trusting
+# the metrics. Valid labels: strongly_related, partially_related, unrelated.
+pairs:
+# --- strongly related ---
+- source_path: 10-mcp-servers-that-make-me-wonder-what-else-ai-can-do-b7d4b1d3dfcb.md
+  target_path: 12-wild-mcp-projects-that-show-where-ai-agents-are-heading-next-3d9418be7c2f.md
+  label: strongly_related
+- source_path: 10-mcp-servers-that-make-me-wonder-what-else-ai-can-do-b7d4b1d3dfcb.md
+  target_path: forget-mcp-freehand-harness-microsoft-10x-better-1e0baf06b929.md
+  label: strongly_related
+- source_path: 12-wild-mcp-projects-that-show-where-ai-agents-are-heading-next-3d9418be7c2f.md
+  target_path: forget-mcp-freehand-harness-microsoft-10x-better-1e0baf06b929.md
+  label: strongly_related
+- source_path: 12-wild-mcp-projects-that-show-where-ai-agents-are-heading-next-3d9418be7c2f.md
+  target_path: 15-ai-agents-every-software-engineer-should-build-in-2027-ef8a9aa33c5d.md
+  label: strongly_related
+- source_path: 10-claude-code-plugins-that-make-ai-powered-coding-better-ddf43bd25f3f.md
+  target_path: claude-2-0-5-new-features-you-should-try-a11263ad7453.md
+  label: strongly_related
+- source_path: 10-claude-code-plugins-that-make-ai-powered-coding-better-ddf43bd25f3f.md
+  target_path: claude-duet-explained-how-technical-people-should-use-anthropics-new-personal-ai-agent-3bb369ee0271.md
+  label: strongly_related
+- source_path: claude-2-0-5-new-features-you-should-try-a11263ad7453.md
+  target_path: claude-duet-explained-how-technical-people-should-use-anthropics-new-personal-ai-agent-3bb369ee0271.md
+  label: strongly_related
+- source_path: claude-duet-explained-how-technical-people-should-use-anthropics-new-personal-ai-agent-3bb369ee0271.md
+  target_path: claude-prompting-2-0-8-new-rules-for-better-results-b74ca67e8170.md
+  label: strongly_related
+- source_path: 10-free-developer-tools-that-feel-like-paid-software-77f84d3b52ca.md
+  target_path: i-replaced-my-paid-ai-coding-tools-with-free-ones-heres-what-actually-held-up-128f044a93a5.md
+  label: strongly_related
+- source_path: top-20-open-source-ai-projects-to-look-in-2027-ff9f1ef3fc09.md
+  target_path: 12-wild-mcp-projects-that-show-where-ai-agents-are-heading-next-3d9418be7c2f.md
+  label: strongly_related
+# --- partially related ---
+- source_path: 10-claude-code-plugins-that-make-ai-powered-coding-better-ddf43bd25f3f.md
+  target_path: 10-mcp-servers-that-make-me-wonder-what-else-ai-can-do-b7d4b1d3dfcb.md
+  label: partially_related
+- source_path: claude-2-0-5-new-features-you-should-try-a11263ad7453.md
+  target_path: claude-prompting-2-0-8-new-rules-for-better-results-b74ca67e8170.md
+  label: partially_related
+- source_path: 10-free-developer-tools-that-feel-like-paid-software-77f84d3b52ca.md
+  target_path: top-20-open-source-ai-projects-to-look-in-2027-ff9f1ef3fc09.md
+  label: partially_related
+- source_path: i-replaced-my-paid-ai-coding-tools-with-free-ones-heres-what-actually-held-up-128f044a93a5.md
+  target_path: 15-ai-agents-every-software-engineer-should-build-in-2027-ef8a9aa33c5d.md
+  label: partially_related
+- source_path: i-stopped-treating-rust-as-just-another-programming-language-everything-changed-7c8b23191f00.md
+  target_path: top-20-open-source-ai-projects-to-look-in-2027-ff9f1ef3fc09.md
+  label: partially_related
+# --- unrelated ---
+- source_path: who-owns-the-sky-wins-the-ground-ab7a2eb2b469.md
+  target_path: 10-mcp-servers-that-make-me-wonder-what-else-ai-can-do-b7d4b1d3dfcb.md
+  label: unrelated
+- source_path: who-owns-the-sky-wins-the-ground-ab7a2eb2b469.md
+  target_path: claude-duet-explained-how-technical-people-should-use-anthropics-new-personal-ai-agent-3bb369ee0271.md
+  label: unrelated
+- source_path: who-owns-the-sky-wins-the-ground-ab7a2eb2b469.md
+  target_path: claude-prompting-2-0-8-new-rules-for-better-results-b74ca67e8170.md
+  label: unrelated
+- source_path: who-owns-the-sky-wins-the-ground-ab7a2eb2b469.md
+  target_path: 15-ai-agents-every-software-engineer-should-build-in-2027-ef8a9aa33c5d.md
+  label: unrelated
+- source_path: i-stopped-treating-rust-as-just-another-programming-language-everything-changed-7c8b23191f00.md
+  target_path: 10-mcp-servers-that-make-me-wonder-what-else-ai-can-do-b7d4b1d3dfcb.md
+  label: unrelated
+- source_path: i-stopped-treating-rust-as-just-another-programming-language-everything-changed-7c8b23191f00.md
+  target_path: claude-prompting-2-0-8-new-rules-for-better-results-b74ca67e8170.md
+  label: unrelated
+- source_path: local-llm-batching-as-a-way-past-the-gpu-limits-de4481a1674d.md
+  target_path: claude-prompting-2-0-8-new-rules-for-better-results-b74ca67e8170.md
+  label: unrelated
+- source_path: local-llm-batching-as-a-way-past-the-gpu-limits-de4481a1674d.md
+  target_path: i-replaced-my-paid-ai-coding-tools-with-free-ones-heres-what-actually-held-up-128f044a93a5.md
+  label: unrelated
+- source_path: claude-duet-explained-how-technical-people-should-use-anthropics-new-personal-ai-agent-3bb369ee0271.md
+  target_path: i-replaced-my-paid-ai-coding-tools-with-free-ones-heres-what-actually-held-up-128f044a93a5.md
+  label: unrelated
+_meta:
+  pair_count: 24
+  note: Initial labels inferred from titles; treat as provisional until reviewed.

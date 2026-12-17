@@ -1,0 +1,8 @@
+# This checkout has no system C compiler. Zig supplies glibc so Cargo can
+# link host build scripts and the bundled SQLite. On a machine with gcc,
+# delete this file.
+[target.x86_64-unknown-linux-gnu]
+linker = "tools/zig-cc-gnu"
+
+[env]
+CC = { value = "tools/zig-cc-gnu", relative = true }

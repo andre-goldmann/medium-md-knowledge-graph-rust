@@ -27,6 +27,7 @@ pub mod relationships;
 pub mod search;
 pub mod settings;
 pub mod similarity;
+pub mod spacy_nlp;
 pub mod storage;
 pub mod traversal;
 pub mod verifier;

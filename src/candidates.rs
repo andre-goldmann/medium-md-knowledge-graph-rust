@@ -1,12 +1,13 @@
-//! Regex noun-phrase Candidates, ranked the way the Python pipeline ranks them.
+//! Candidate ranking for noun phrases.
 //!
-//! spaCy is not part of this rewrite. Phrases come from the deterministic
-//! regex fallback: up to four words, with stop words trimmed from either end.
-//! The stop list is scikit-learn's English list. Accepted phrases occur at
-//! least twice, contain no digit, and are not already in the vocabulary.
-//! They are ordered by the smoothed TF-IDF mean used by `TfidfVectorizer`
-//! (natural log, L2-normalized rows), then by name. A Candidate is not a
-//! Concept and never qualifies a Combination.
+//! `knowledge run` passes English noun chunks from `spacy-rs`. The regex
+//! helper remains for tests and for a pipeline with no parser: up to four
+//! words, with stop words trimmed from either end. The stop list is
+//! scikit-learn's English list. Accepted phrases occur at least twice,
+//! contain no digit, and are not already in the vocabulary. They are ordered
+//! by the smoothed TF-IDF mean used by `TfidfVectorizer` (natural log,
+//! L2-normalized rows), then by name. A Candidate is not a Concept and never
+//! qualifies a Combination.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
@@ -350,14 +351,15 @@ pub struct CandidateHit {
 
 pub fn extract_candidate_mentions(
     texts: &[String],
+    phrases_per_text: &[Vec<String>],
     alias_index: &BTreeMap<String, String>,
     max_candidates: usize,
 ) -> Vec<CandidateHit> {
     let mut per_text = Vec::with_capacity(texts.len());
-    for text in texts {
+    for index in 0..texts.len() {
         let mut counts: BTreeMap<String, i64> = BTreeMap::new();
-        for phrase in noun_phrases(text) {
-            let name = vocab::normalize_label(&phrase);
+        for phrase in phrases_per_text.get(index).map(Vec::as_slice).unwrap_or(&[]) {
+            let name = vocab::normalize_label(phrase);
             if name.is_empty() {
                 continue;
             }
@@ -588,6 +590,10 @@ fn tfidf_means(texts: &[String]) -> Option<BTreeMap<String, f64>> {
 mod tests {
     use super::*;
 
+    fn phrases_of(texts: &[String]) -> Vec<Vec<String>> {
+        texts.iter().map(|text| noun_phrases(text)).collect()
+    }
+
     fn aliases() -> BTreeMap<String, String> {
         let mut index = BTreeMap::new();
         index.insert("kafka".to_string(), "Apache Kafka".to_string());
@@ -609,7 +615,7 @@ mod tests {
             "The release pipeline ships nightly snapshots.".to_string(),
             "A release pipeline ships nightly snapshots today.".to_string(),
         ];
-        let hits = extract_candidate_mentions(&texts, &aliases(), 10);
+        let hits = extract_candidate_mentions(&texts, &phrases_of(&texts), &aliases(), 10);
         let names: Vec<_> = hits.iter().map(|hit| hit.name.as_str()).collect();
         assert!(!names.contains(&"kafka"), "{names:?}");
         let release = hits
@@ -622,7 +628,8 @@ mod tests {
     #[test]
     fn the_cap_limits_how_many_candidates_are_kept() {
         let line = "alpha beta gamma delta epsilon zeta eta theta".to_string();
-        let hits = extract_candidate_mentions(&[line.clone(), line], &BTreeMap::new(), 2);
+        let texts = vec![line.clone(), line];
+        let hits = extract_candidate_mentions(&texts, &phrases_of(&texts), &BTreeMap::new(), 2);
         assert!(hits.len() <= 2);
     }
 
@@ -632,7 +639,7 @@ mod tests {
             "The release pipeline ships nightly snapshots.".to_string(),
             "A release pipeline ships nightly snapshots today.".to_string(),
         ];
-        let hits = extract_candidate_mentions(&texts, &BTreeMap::new(), 10);
+        let hits = extract_candidate_mentions(&texts, &phrases_of(&texts), &BTreeMap::new(), 10);
         let release = hits.iter().find(|hit| hit.name == "release pipeline ships").unwrap();
         assert_eq!(release.counts, vec![(0, 1), (1, 1)]);
     }
@@ -640,7 +647,7 @@ mod tests {
     #[test]
     fn two_identical_documents_score_the_square_root_of_two() {
         let texts = vec!["quarkword zonktopus".to_string(), "quarkword zonktopus".to_string()];
-        let hits = extract_candidate_mentions(&texts, &BTreeMap::new(), 10);
+        let hits = extract_candidate_mentions(&texts, &phrases_of(&texts), &BTreeMap::new(), 10);
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].name, "quarkword zonktopus");
         assert!((hits[0].score - std::f64::consts::SQRT_2).abs() < 1e-9);

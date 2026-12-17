@@ -19,7 +19,7 @@ The Python checkout stays the source of Article files until `knowledge verify` p
 - Every command accepts `--config` / `-c` (default `config/settings.yaml`).
 - Path search walks `LINKS_TO`, `RELATED_TO`, `SHARES_CONCEPT`, and `SEMANTICALLY_SIMILAR`. It stops at `traversal.max_hops` and drops a generic concept shortcut. `SEMANTICALLY_SIMILAR` stays. Agent tools in `agent` read that graph only when `features.phase4_agent_tools` is true.
 
-`knowledge run` embeds each chunk with in-process MiniLM (`sentence-transformers/all-MiniLM-L6-v2`). The first run downloads the weights into the Hugging Face cache. Candidates are regex phrases, not spaCy, and are ranked with the same smoothed TF-IDF score. See `docs/adr/0003-in-process-minilm-and-regex-candidates.md`.
+`knowledge run` embeds each chunk with in-process MiniLM (`sentence-transformers/all-MiniLM-L6-v2`). The first run downloads the weights into the Hugging Face cache. Chunk lengths are that model's WordPiece counts, without padding. An oversized sentence is split by `julienne`'s recursive character splitter on the same separators the Python pipeline gives LangChain (`\n\n`, `\n`, `. `, space, then characters). Candidates are English noun chunks from `en_core_web_sm` 3.8.0, run in-process by `spacy-rs`, and are ranked with the same smoothed TF-IDF score. Named entities use the same labels as the Python extractor. The first run unpacks that model into `models/`. See `docs/adr/0003-in-process-minilm-and-regex-candidates.md` and `docs/adr/0004-spacy-rs-noun-chunks-and-ner.md`.
 
 ## Layout
 

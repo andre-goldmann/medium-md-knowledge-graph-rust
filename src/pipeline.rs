@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use crate::candidates::{self, strip_markdown};
 use crate::chunk::{self, Chunk};
 use crate::embed::{self, EMBEDDING_DIM};
-use crate::graph_store::{self, NOUN_PHRASE, VOCAB_MATCH};
+use crate::graph_store::{self, ENTITY_RULER, NOUN_PHRASE, SPACY_NER, VOCAB_MATCH};
 use crate::parse::{self, ParsedArticle};
 use crate::relationships::{self, ConceptMentionStats};
 use crate::settings::Settings;
@@ -84,6 +84,14 @@ pub fn run_pipeline(
     let keep: Vec<String> = hashes.keys().cloned().collect();
     stats.removed = graph_store::delete_missing(&conn, &keep)?;
 
+    let nlp = if to_process.is_empty() {
+        None
+    } else {
+        Some(crate::spacy_nlp::load_pipeline(
+            &settings.extraction.spacy_model,
+            &vocabulary,
+        )?)
+    };
     let mut parsed_by_path = BTreeMap::new();
     let mut articles_by_path = BTreeMap::new();
     for article in crate::storage::list_article_paths(&conn)? {
@@ -139,6 +147,8 @@ pub fn run_pipeline(
             &mut concept_ids,
             settings.relationships.salient_min_count,
             settings.extraction.max_candidate_noun_phrases,
+            nlp.as_ref()
+                .ok_or_else(|| "the spaCy model is loaded when an article is processed".to_string())?,
             &processing_version,
             &mut stats,
         )?;
@@ -223,6 +233,7 @@ pub fn run_pipeline(
     graph_store::replace_relationships(&conn, &built.records)?;
     graph_store::replace_similarities(&conn, &similarity_rows, &model_version, &processing_version)?;
     graph_store::rebuild_fts(&conn)?;
+    graph_store::delete_unmentioned_candidates(&conn)?;
     stats.relationships = built.records.len();
     stats.concepts_stored = graph_store::count_concepts(&conn)?;
     let exported = crate::export::write_all(&conn, settings)?;
@@ -255,6 +266,7 @@ fn store_mentions(
     concept_ids: &mut BTreeMap<String, i64>,
     salient_min_count: i64,
     max_candidates: i64,
+    nlp: &spacy::Language,
     processing_version: &str,
     stats: &mut RunStats,
 ) -> Result<(), String> {
@@ -325,7 +337,47 @@ fn store_mentions(
         .iter()
         .map(|(_, _, _, text)| strip_markdown(text))
         .collect();
-    for candidate in candidates::extract_candidate_mentions(&texts, alias_index, max_candidates.max(0) as usize) {
+    let linguistics = crate::spacy_nlp::read_chunks(nlp, &texts, alias_index)?;
+    for (index, read) in linguistics.iter().enumerate() {
+        for (name, frequency) in &read.ruler {
+            let id = concept_id(
+                conn,
+                concept_ids,
+                name,
+                categories.get(name.as_str()).copied().unwrap_or("concept"),
+                "approved",
+            )?;
+            graph_store::add_chunk_mention(
+                conn,
+                stored[index].0,
+                id,
+                *frequency,
+                ENTITY_RULER,
+                processing_version,
+            )?;
+        }
+        for (name, frequency) in &read.ner {
+            let id = concept_id(conn, concept_ids, name, "candidate", "candidate")?;
+            graph_store::add_chunk_mention(
+                conn,
+                stored[index].0,
+                id,
+                *frequency,
+                SPACY_NER,
+                processing_version,
+            )?;
+        }
+    }
+    let phrases: Vec<Vec<String>> = linguistics
+        .iter()
+        .map(|read| read.noun_chunks.clone())
+        .collect();
+    for candidate in candidates::extract_candidate_mentions(
+        &texts,
+        &phrases,
+        alias_index,
+        max_candidates.max(0) as usize,
+    ) {
         let id = concept_id(conn, concept_ids, &candidate.name, "candidate", "candidate")?;
         stats.candidate_concepts += 1;
         for (index, frequency) in candidate.counts {

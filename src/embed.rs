@@ -3,8 +3,8 @@
 //! `knowledge run` loads `sentence-transformers/all-MiniLM-L6-v2` with Candle,
 //! mean-pools the last hidden state, and L2-normalizes each row. The first run
 //! downloads the weights into the Hugging Face cache. Chunk token counts use
-//! that model's WordPiece tokenizer, without special tokens, so an oversized
-//! section still reports its real length.
+//! that model's WordPiece tokenizer, without special tokens, padding, or the
+//! file's 128-token truncation, so an oversized section still reports its real length.
 
 pub const EMBEDDING_DIM: usize = 384;
 
@@ -83,12 +83,19 @@ impl MiniLm {
             )
         })?;
         prepare_tokenizer(&mut tokenizer)?;
-        let counter = tokenizers::Tokenizer::from_file(&tokenizer_path).map_err(|err| {
+        let mut counter = tokenizers::Tokenizer::from_file(&tokenizer_path).map_err(|err| {
             format!(
                 "failed to read tokenizer '{}': {err}",
                 tokenizer_path.display()
             )
         })?;
+        // The published tokenizer.json pads and truncates every encode to 128
+        // tokens. Chunk lengths must be the real WordPiece count, the same
+        // count Python gets from encode(..., add_special_tokens=False).
+        counter.with_padding(None);
+        counter
+            .with_truncation(None)
+            .map_err(|err| format!("failed to disable tokenizer truncation: {err}"))?;
         let device = candle_core::Device::Cpu;
         let tensors = candle_core::safetensors::load(&weights_path, &device).map_err(|err| {
             format!(
@@ -276,7 +283,8 @@ mod tests {
         assert!(near > far, "near {near} far {far}");
         let norm = dot(&vectors[0], &vectors[0]).sqrt();
         assert!((norm - 1.0).abs() < 1e-3, "{norm}");
-        assert!(model.count_tokens("Apache Kafka keeps the log") > 0);
+        let tokens = model.count_tokens("Apache Kafka keeps the log");
+        assert!(tokens > 0 && tokens < 32, "{tokens}");
     }
 
     fn dot(left: &[f32], right: &[f32]) -> f32 {

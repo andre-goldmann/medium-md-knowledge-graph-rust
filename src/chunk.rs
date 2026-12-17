@@ -1,7 +1,12 @@
 //! Heading-aware chunks. A block that would overflow the token budget flushes
 //! the current chunk and may keep the previous piece as overlap. A paragraph
-//! longer than that budget splits on sentences, then on characters, and a
-//! sentence that is still too long is packed by words.
+//! longer than that budget splits on sentences. A sentence that is still too
+//! long is split by `julienne`'s LangChain recursive character splitter, then
+//! packed by words if one piece is still over the budget.
+
+use std::sync::Arc;
+
+use julienne::recursive::RecursiveCharacterTextSplitter;
 
 use crate::parse::ProseBlock;
 use crate::settings::ChunkingSettings;
@@ -169,7 +174,7 @@ fn split_to_budget(
     }
     let chunk_size = 1.max(target_tokens.min(budget));
     let mut fitted = Vec::new();
-    for piece in recursive_split(text, chunk_size, count_tokens) {
+    for piece in langchain_split(text, chunk_size, count_tokens) {
         let piece = piece.trim();
         if piece.is_empty() {
             continue;
@@ -220,108 +225,60 @@ fn split_words(
     groups
 }
 
-fn recursive_split(
+// `julienne` stores its length function for `'static` use. The splitter runs
+// synchronously on this thread, so the active counter lives in a thread-local
+// for that one call and is cleared before the call returns.
+thread_local! {
+    static TOKEN_COUNTER: std::cell::RefCell<Option<*mut (dyn FnMut(&str) -> usize + 'static)>> =
+        std::cell::RefCell::new(None);
+}
+
+fn token_length(text: &str) -> usize {
+    TOKEN_COUNTER.with(|slot| match *slot.borrow() {
+        Some(counter) => unsafe { (*counter)(text) },
+        None => whitespace_tokens(text),
+    })
+}
+
+struct TokenCounterGuard;
+
+impl Drop for TokenCounterGuard {
+    fn drop(&mut self) {
+        TOKEN_COUNTER.with(|slot| *slot.borrow_mut() = None);
+    }
+}
+
+fn with_token_counter<R>(
+    count_tokens: &mut dyn FnMut(&str) -> usize,
+    body: impl FnOnce() -> R,
+) -> R {
+    let counter = count_tokens as *mut (dyn FnMut(&str) -> usize + '_);
+    // The guard clears this pointer before `body` returns, including on panic.
+    let counter: *mut (dyn FnMut(&str) -> usize + 'static) = unsafe { std::mem::transmute(counter) };
+    TOKEN_COUNTER.with(|slot| *slot.borrow_mut() = Some(counter));
+    let _guard = TokenCounterGuard;
+    body()
+}
+
+fn langchain_split(
     text: &str,
     chunk_size: usize,
     count_tokens: &mut dyn FnMut(&str) -> usize,
 ) -> Vec<String> {
-    split_with_separators(text, SEPARATORS, chunk_size, count_tokens)
-}
-
-fn split_with_separators(
-    text: &str,
-    separators: &[&str],
-    chunk_size: usize,
-    count_tokens: &mut dyn FnMut(&str) -> usize,
-) -> Vec<String> {
-    let (separator, rest) = choose_separator(text, separators);
-    let mut final_chunks = Vec::new();
-    let mut good = Vec::new();
-    for split in split_keep(text, separator) {
-        if count_tokens(&split) < chunk_size {
-            good.push(split);
-            continue;
-        }
-        if !good.is_empty() {
-            final_chunks.extend(merge_splits(&good, chunk_size, count_tokens));
-            good.clear();
-        }
-        if rest.is_empty() {
-            final_chunks.push(split);
-        } else {
-            final_chunks.extend(split_with_separators(&split, rest, chunk_size, count_tokens));
-        }
-    }
-    if !good.is_empty() {
-        final_chunks.extend(merge_splits(&good, chunk_size, count_tokens));
-    }
-    final_chunks
-}
-
-fn choose_separator<'a>(text: &str, separators: &'a [&str]) -> (&'a str, &'a [&'a str]) {
-    for (index, separator) in separators.iter().enumerate() {
-        if separator.is_empty() || text.contains(separator) {
-            return (*separator, &separators[index + 1..]);
-        }
-    }
-    ("", &[])
-}
-
-fn split_keep(text: &str, separator: &str) -> Vec<String> {
-    if separator.is_empty() {
-        return text.chars().map(|ch| ch.to_string()).collect();
-    }
-    let mut raw = Vec::new();
-    let mut rest = text;
-    loop {
-        if let Some(index) = rest.find(separator) {
-            raw.push(rest[..index].to_string());
-            raw.push(separator.to_string());
-            rest = &rest[index + separator.len()..];
-        } else {
-            raw.push(rest.to_string());
-            break;
-        }
-    }
-    if raw.is_empty() {
-        return Vec::new();
-    }
-    let mut paired = Vec::new();
-    let mut index = 1;
-    while index + 1 < raw.len() {
-        paired.push(format!("{}{}", raw[index], raw[index + 1]));
-        index += 2;
-    }
-    if raw.len() % 2 == 0 {
-        paired.push(raw[raw.len() - 1].clone());
-    }
-    let mut splits = vec![raw[0].clone()];
-    splits.extend(paired);
-    splits.into_iter().filter(|part| !part.is_empty()).collect()
-}
-
-fn merge_splits(
-    splits: &[String],
-    chunk_size: usize,
-    count_tokens: &mut dyn FnMut(&str) -> usize,
-) -> Vec<String> {
-    let mut docs = Vec::new();
-    let mut current: Vec<String> = Vec::new();
-    let mut total = 0usize;
-    for split in splits {
-        let len = count_tokens(split);
-        if !current.is_empty() && total + len > chunk_size {
-            docs.push(current.concat());
-            current.clear();
-            total = 0;
-        }
-        current.push(split.clone());
-        total += len;
-    }
-    if !current.is_empty() {
-        docs.push(current.concat());
-    }
-    docs
+    with_token_counter(count_tokens, || {
+        let Ok(splitter) = RecursiveCharacterTextSplitter::builder()
+            .separators(SEPARATORS.iter().copied())
+            .chunk_size(chunk_size)
+            .chunk_overlap(0)
+            .keep_separator(true)
+            .strip_whitespace(true)
+            .length_fn(Arc::new(token_length))
+            .build()
+        else {
+            return vec![text.to_string()];
+        };
+        splitter.split_text(text)
+    })
 }
 
 fn split_sentences(text: &str) -> Vec<String> {

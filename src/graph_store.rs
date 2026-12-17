@@ -15,6 +15,8 @@ pub const VOCAB_MATCH: &str = "vocabulary_match_longest_first";
 pub const FRONTMATTER_TAG: &str = "frontmatter_tag";
 pub const MARKDOWN_AST: &str = "markdown_ast";
 pub const NOUN_PHRASE: &str = "noun_phrase_tfidf";
+pub const ENTITY_RULER: &str = "spacy_entity_ruler";
+pub const SPACY_NER: &str = "spacy_ner";
 
 pub fn connect(path: &Path) -> Result<Connection, String> {
     if let Some(parent) = path.parent() {
@@ -157,6 +159,19 @@ pub fn replace_article_mentions(
         .map_err(|err| err.to_string())?;
     }
     Ok(())
+}
+
+pub fn delete_unmentioned_candidates(conn: &Connection) -> Result<usize, String> {
+    let deleted = conn
+        .execute(
+            "DELETE FROM concepts
+             WHERE status = 'candidate'
+               AND id NOT IN (SELECT concept_id FROM chunk_concepts)
+               AND id NOT IN (SELECT concept_id FROM article_concepts)",
+            [],
+        )
+        .map_err(|err| err.to_string())?;
+    Ok(deleted)
 }
 
 pub fn add_chunk_mention(

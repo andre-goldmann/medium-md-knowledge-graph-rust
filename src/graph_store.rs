@@ -211,6 +211,34 @@ pub fn replace_links(
     Ok(())
 }
 
+pub fn append_stages(
+    conn: &Connection,
+    hashes: &BTreeMap<String, String>,
+    stages: &[&str],
+    model_version: &str,
+    processing_version: &str,
+) -> Result<(), String> {
+    for (path, hash) in hashes {
+        let prior: String = conn
+            .query_row(
+                "SELECT stages_completed FROM processing_state WHERE path = ?1",
+                [path],
+                |row| row.get(0),
+            )
+            .unwrap_or_else(|_| "[]".to_string());
+        let mut completed: Vec<String> = serde_json::from_str(&prior).unwrap_or_default();
+        for stage in stages {
+            if !completed.iter().any(|stored| stored == stage) {
+                completed.push((*stage).to_string());
+            }
+        }
+        completed.sort_by_key(|stage| stage.parse::<i32>().unwrap_or(0));
+        let refs: Vec<&str> = completed.iter().map(String::as_str).collect();
+        record_state(conn, path, hash, &refs, model_version, processing_version)?;
+    }
+    Ok(())
+}
+
 pub fn record_state(
     conn: &Connection,
     path: &str,

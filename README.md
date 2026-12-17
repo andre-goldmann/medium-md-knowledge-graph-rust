@@ -15,8 +15,9 @@ The Python checkout stays the source of Article files until `knowledge verify` p
 - `knowledge search <query>` runs the FTS index over articles, chunks, and concepts and prints JSON.
 - `knowledge eval` scores labeled pairs on stored `RELATED_TO` edges: precision, recall, and evidence quality.
 - `knowledge verify` scores `fixtures/evals/connection-validity.pairs.jsonl` against a SQLite graph. The read is read-only.
+- `knowledge ideas` proposes product Ideas from a current graph. `--agent` is `zai` or `grok`. The run refuses when the graph is missing or stale, keeps Articles published on or after `--after` (default 1 January 2026), and writes `local-medium-out/`.
 
-`ideas` keeps its command name. That stage is still open. MiniLM is a zero vector in this build, so similarity edges stay empty until a C++ toolchain can link the model. Candidates are regex phrases, not spaCy. See `docs/adr/0003-in-process-minilm-and-regex-candidates.md`.
+MiniLM is a zero vector in this build, so similarity edges stay empty until a C++ toolchain can link the model. Candidates are regex phrases, not spaCy. See `docs/adr/0003-in-process-minilm-and-regex-candidates.md`.
 
 ## Layout
 
@@ -39,6 +40,7 @@ cargo run -- report <article>
 cargo run -- search <query>
 cargo run -- eval --pairs fixtures/evals/labeled-pairs.yaml
 cargo run -- verify --pairs fixtures/synthetic/connection-validity.pairs.jsonl
+cargo run -- ideas --agent grok
 ```
 
 `verify` needs a database at the path in `config/settings.yaml` (`data/knowledge.db`). Without one it stops and asks for `knowledge run`.

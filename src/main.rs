@@ -4,7 +4,7 @@
 //! pages, related-article reports, and Obsidian vault from the stored graph.
 //! `report` prints one of those reports. `search` queries the FTS index.
 //! `eval` scores labeled pairs. `verify` scores the connection-validity
-//! benchmark. `ideas` keeps its name and still refuses.
+//! benchmark. `ideas` asks one Agent for product Ideas from a current graph.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -96,7 +96,12 @@ fn run(cli: Cli) -> Result<u8, String> {
         Command::Export => export_command(&settings),
         Command::Search { query, limit } => search_command(&settings, &query, limit),
         Command::Eval { pairs } => eval_command(&settings, &pairs),
-        Command::Ideas { .. } => not_ported("ideas"),
+        Command::Ideas {
+            agent,
+            after,
+            force,
+            concepts,
+        } => ideas_command(&settings, &agent, &after, force, &concepts),
     }
 }
 
@@ -199,10 +204,24 @@ fn print_export(settings: &knowledge::Settings, exported: &knowledge::export::Ex
     );
 }
 
-fn not_ported(command: &str) -> Result<u8, String> {
-    Err(format!(
-        "knowledge {command} is not ported yet. knowledge run, report, export, search, eval, and verify are."
-    ))
+fn ideas_command(
+    settings: &knowledge::Settings,
+    agent: &str,
+    after: &str,
+    force: bool,
+    concepts: &[String],
+) -> Result<u8, String> {
+    let mut client = knowledge::ideas::LiveClient::from_settings(settings);
+    knowledge::ideas::run_ideas(
+        settings,
+        &knowledge::ideas::IdeasRequest {
+            agent,
+            force,
+            concepts,
+            after,
+        },
+        &mut client,
+    )
 }
 
 fn verify_command(settings: &knowledge::Settings, pairs_path: &PathBuf) -> Result<u8, String> {

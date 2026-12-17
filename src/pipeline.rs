@@ -229,6 +229,13 @@ pub fn run_pipeline(
     stats.vault_article_notes = exported.vault.article_notes;
     stats.vault_concept_pages = exported.vault.concept_pages;
     stats.vault_files = exported.vault.files_written;
+    graph_store::append_stages(
+        &conn,
+        &hashes,
+        &["5", "6", "7"],
+        &model_version,
+        &processing_version,
+    )?;
     let _ = ConceptMentionStats::default();
     Ok(stats)
 }
@@ -418,7 +425,7 @@ fn normalize_dim(row: &[f32]) -> Vec<f32> {
     out
 }
 
-fn scan_articles(dir: &Path, exclude: &[String]) -> Vec<PathBuf> {
+pub(crate) fn scan_articles(dir: &Path, exclude: &[String]) -> Vec<PathBuf> {
     let mut files = Vec::new();
     let excluded: BTreeSet<&str> = exclude.iter().map(String::as_str).collect();
     walk(dir, dir, &excluded, &mut files);
@@ -445,7 +452,7 @@ fn walk(root: &Path, dir: &Path, exclude: &BTreeSet<&str>, files: &mut Vec<PathB
     }
 }
 
-fn rel_path(root: &Path, path: &Path) -> String {
+pub(crate) fn rel_path(root: &Path, path: &Path) -> String {
     path.strip_prefix(root)
         .unwrap_or(path)
         .components()
@@ -454,7 +461,7 @@ fn rel_path(root: &Path, path: &Path) -> String {
         .join("/")
 }
 
-fn sha256_file(path: &Path) -> Result<String, String> {
+pub(crate) fn sha256_file(path: &Path) -> Result<String, String> {
     let bytes = fs::read(path).map_err(|err| format!("failed to read '{}': {err}", path.display()))?;
     Ok(sha256_text_bytes(&bytes))
 }
@@ -545,6 +552,15 @@ mod tests {
         assert!(stats.related_reports >= 1);
         assert!(root.join("concepts").join("ai-agents.md").is_file());
         assert!(root.join("vault/articles/personal-ai-agent.md").is_file());
+        let stages: String = rusqlite::Connection::open(&database)
+            .unwrap()
+            .query_row(
+                "SELECT stages_completed FROM processing_state WHERE path = 'personal-ai-agent.md'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(stages.contains("\"7\""), "{stages}");
         let _ = fs::remove_dir_all(&root);
     }
 }

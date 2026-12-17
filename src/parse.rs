@@ -45,6 +45,8 @@ pub struct ParsedArticle {
     pub rel_path: String,
     pub frontmatter: Frontmatter,
     pub title: String,
+    /// Article body after frontmatter and the Medium metadata block are removed.
+    pub body: String,
     pub raw_text: String,
     pub prose_blocks: Vec<ProseBlock>,
     pub links: Vec<LinkRef>,
@@ -69,6 +71,7 @@ pub fn parse_article(rel_path: &str, text: &str) -> ParsedArticle {
         rel_path: rel_path.to_string(),
         frontmatter,
         title,
+        body,
         raw_text: text.to_string(),
         prose_blocks,
         links,

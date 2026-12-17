@@ -1,6 +1,5 @@
-//! Pipeline stages 1–6. Concept pages and the Obsidian vault are still the
-//! export stage, so a run writes the database and the embedding matrix and
-//! says so.
+//! Pipeline stages 1–7. A run writes the SQLite graph, then the concept pages,
+//! related-article reports, and Obsidian vault.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -31,6 +30,11 @@ pub struct RunStats {
     pub candidate_concepts: usize,
     pub chunk_similarity_pairs: usize,
     pub relationships: usize,
+    pub concept_pages: usize,
+    pub related_reports: usize,
+    pub vault_article_notes: usize,
+    pub vault_concept_pages: usize,
+    pub vault_files: usize,
 }
 
 pub fn run_pipeline(
@@ -219,6 +223,12 @@ pub fn run_pipeline(
     graph_store::rebuild_fts(&conn)?;
     stats.relationships = built.records.len();
     stats.concepts_stored = graph_store::count_concepts(&conn)?;
+    let exported = crate::export::write_all(&conn, settings)?;
+    stats.concept_pages = exported.concept_pages;
+    stats.related_reports = exported.related_reports;
+    stats.vault_article_notes = exported.vault.article_notes;
+    stats.vault_concept_pages = exported.vault.concept_pages;
+    stats.vault_files = exported.vault.files_written;
     let _ = ConceptMentionStats::default();
     Ok(stats)
 }
@@ -508,6 +518,14 @@ mod tests {
                     "corpus_vocabulary_config: {}",
                     root.join("config/corpus-vocabulary.yaml").display()
                 ),
+            )
+            .replace(
+                "concepts_dir: concepts",
+                &format!("concepts_dir: {}", root.join("concepts").display()),
+            )
+            .replace(
+                "vault_dir: vault",
+                &format!("vault_dir: {}", root.join("vault").display()),
             );
         fs::write(root.join("config/settings.yaml"), settings_text).unwrap();
         fs::write(
@@ -523,6 +541,10 @@ mod tests {
         assert_eq!(stats.processed, 1);
         assert!(stats.chunks_stored >= 1);
         assert!(stats.concepts_stored > 0);
+        assert!(stats.concept_pages >= 1);
+        assert!(stats.related_reports >= 1);
+        assert!(root.join("concepts").join("ai-agents.md").is_file());
+        assert!(root.join("vault/articles/personal-ai-agent.md").is_file());
         let _ = fs::remove_dir_all(&root);
     }
 }

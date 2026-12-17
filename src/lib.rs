@@ -1,9 +1,9 @@
 //! Offline-first knowledge graph for Medium articles saved as Markdown.
 //!
-//! This crate ports the Python pipeline's pure decisions first: vocabulary
-//! matching, the publication-date window, combination evidence, relationship
-//! synthesis, and the connection-validity verifier. `knowledge verify` reads
-//! a SQLite graph that already stores those edges.
+//! Vocabulary matching, the publication-date window, combination evidence,
+//! relationship synthesis, and the connection-validity verifier are in place.
+//! `knowledge run` builds the SQLite graph. `knowledge export` writes concept
+//! pages, related-article reports, and the Obsidian vault from that graph.
 
 pub mod candidates;
 pub mod chunk;
@@ -11,6 +11,7 @@ pub mod combination;
 pub mod connection;
 pub mod dates;
 pub mod embed;
+pub mod export;
 pub mod graph_store;
 pub mod parse;
 pub mod pipeline;

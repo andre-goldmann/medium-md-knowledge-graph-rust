@@ -10,9 +10,10 @@ The Python checkout stays the source of Article files until `knowledge verify` p
 - The ideas publication-date window (`--after`, default 1 January 2026), including a relative day counted back from the arrival email. See `docs/adr/0001-ideas-runs-start-at-a-publication-date.md`.
 - Combination evidence: a shared Concept in at most half the run, an explicit link, or semantic similarity at the graph threshold. A Generic concept and a Concept that selected the run do not count.
 - Relationship synthesis: `SHARES_CONCEPT`, `SEMANTICALLY_SIMILAR`, `LINKS_TO`, and tiered `RELATED_TO`.
+- `knowledge run` builds that graph from `articles/`. `knowledge export` rewrites `concepts/`, `export/related/`, and the Obsidian vault in `vault/` from the database.
 - `knowledge verify` scores `fixtures/evals/connection-validity.pairs.jsonl` against a SQLite graph. The read is read-only.
 
-`knowledge run`, `report`, `export`, `search`, `eval`, and `ideas` keep their command names. Their stages are the next slice. MiniLM runs in-process when that stage lands. Candidates are regex phrases, not spaCy. See `docs/adr/0003-in-process-minilm-and-regex-candidates.md`.
+`report`, `search`, `eval`, and `ideas` keep their command names. Their stages are still open. MiniLM is a zero vector in this build, so similarity edges stay empty until a C++ toolchain can link the model. Candidates are regex phrases, not spaCy. See `docs/adr/0003-in-process-minilm-and-regex-candidates.md`.
 
 ## Layout
 
@@ -29,6 +30,8 @@ The Python checkout stays the source of Article files until `knowledge verify` p
 
 ```bash
 cargo test
+cargo run -- run
+cargo run -- export
 cargo run -- verify --pairs fixtures/synthetic/connection-validity.pairs.jsonl
 ```
 

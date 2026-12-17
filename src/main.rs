@@ -1,8 +1,9 @@
 //! `knowledge` command line.
 //!
-//! `verify` is the gate that is implemented: it scores the connection-validity
-//! benchmark against the stored graph. The other commands keep the same
-//! names and flags. Their pipeline stages are the next slice of the port.
+//! `run` builds the graph and writes the export. `export` rewrites the concept
+//! pages, related-article reports, and Obsidian vault from the stored graph.
+//! `verify` scores the connection-validity benchmark. `report`, `search`,
+//! `eval`, and `ideas` keep their names and still refuse.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -91,7 +92,7 @@ fn run(cli: Cli) -> Result<u8, String> {
         Command::Verify { pairs } => verify_command(&settings, &pairs),
         Command::Run { force } => run_command(&settings, force),
         Command::Report { .. } => not_ported("report"),
-        Command::Export => not_ported("export"),
+        Command::Export => export_command(&settings),
         Command::Search { .. } => not_ported("search"),
         Command::Eval { .. } => not_ported("eval"),
         Command::Ideas { .. } => not_ported("ideas"),
@@ -123,13 +124,54 @@ fn run_command(settings: &knowledge::Settings, force: bool) -> Result<u8, String
         "Chunk similarity pairs: {}; article relationships: {}.",
         stats.chunk_similarity_pairs, stats.relationships
     );
-    println!("Concept pages and the vault export are not ported yet.");
+    print_export(settings, &stats_as_export(&stats));
     Ok(0)
+}
+
+fn export_command(settings: &knowledge::Settings) -> Result<u8, String> {
+    let db_path = &settings.paths.database_path;
+    if !db_path.exists() {
+        return Err(format!(
+            "No knowledge database found at '{}'. Run 'knowledge run' first.",
+            db_path.display()
+        ));
+    }
+    let conn = knowledge::graph_store::connect(db_path)?;
+    let exported = knowledge::export::write_all(&conn, settings)?;
+    print_export(settings, &exported);
+    Ok(0)
+}
+
+fn stats_as_export(stats: &knowledge::pipeline::RunStats) -> knowledge::export::ExportStats {
+    knowledge::export::ExportStats {
+        concept_pages: stats.concept_pages,
+        related_reports: stats.related_reports,
+        vault: knowledge::export::VaultStats {
+            article_notes: stats.vault_article_notes,
+            concept_pages: stats.vault_concept_pages,
+            data_files: 2,
+            files_written: stats.vault_files,
+        },
+    }
+}
+
+fn print_export(settings: &knowledge::Settings, exported: &knowledge::export::ExportStats) {
+    println!(
+        "Wrote {} concept page(s) and {} related-article report(s).",
+        exported.concept_pages, exported.related_reports
+    );
+    println!(
+        "Vault ({}): {} article note(s), {} concept page(s), {} file(s) total.",
+        settings.paths.vault_dir.display(),
+        exported.vault.article_notes,
+        exported.vault.concept_pages,
+        exported.vault.files_written
+    );
 }
 
 fn not_ported(command: &str) -> Result<u8, String> {
     Err(format!(
-        "knowledge {command} is not ported yet. vocabulary matching, the publication-date window, combination evidence, relationship synthesis, and knowledge verify are."
+        "knowledge {command} is not ported yet. knowledge run, export, and verify are."
     ))
 }
 

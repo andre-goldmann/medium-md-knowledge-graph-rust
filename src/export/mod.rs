@@ -135,6 +135,48 @@ fn clamp_top_n(value: i64) -> usize {
     usize::try_from(value).unwrap_or(0)
 }
 
+/// Printable related-article report for one article.
+///
+/// `query` is an article id, a stored path, a unique file stem, or an exact title.
+pub fn render_report(conn: &Connection, query: &str, top_n: usize) -> Result<String, String> {
+    let bundle = load_export_bundle(conn)?;
+    let article = find_article(&bundle.articles, query)
+        .cloned()
+        .ok_or_else(|| format!("no article matches '{query}'."))?;
+    let edges = load_related_edges(conn, article.id)?;
+    Ok(render::render_related_report(
+        &article, &edges, top_n, &bundle,
+    ))
+}
+
+pub fn find_article<'a>(articles: &'a [ArticleRow], query: &str) -> Option<&'a ArticleRow> {
+    let stripped = query.trim();
+    if !stripped.is_empty() && stripped.chars().all(|ch| ch.is_ascii_digit()) {
+        if let Ok(target_id) = stripped.parse::<i64>() {
+            if let Some(article) = articles.iter().find(|article| article.id == target_id) {
+                return Some(article);
+            }
+        }
+    }
+    let lowered = stripped.to_ascii_lowercase();
+    if let Some(article) = articles
+        .iter()
+        .find(|article| article.path.to_ascii_lowercase() == lowered)
+    {
+        return Some(article);
+    }
+    let stem_matches: Vec<&ArticleRow> = articles
+        .iter()
+        .filter(|article| names::article_stem(&article.path).to_ascii_lowercase() == lowered)
+        .collect();
+    if stem_matches.len() == 1 {
+        return Some(stem_matches[0]);
+    }
+    articles
+        .iter()
+        .find(|article| !article.title.is_empty() && article.title.to_ascii_lowercase() == lowered)
+}
+
 fn write_concept_pages(
     conn: &Connection,
     concepts_dir: &Path,
@@ -1315,7 +1357,47 @@ mod tests {
         assert!(note.contains("[[concepts/apache-kafka|Apache Kafka]] — 2× (salient)"));
         assert!(root.join("vault/data/graph.json").is_file());
         assert!(root.join("vault/.obsidian/graph.json").is_file());
+        let report_text = render_report(&conn, "alpha", 10).unwrap();
+        assert!(report_text.contains("# Related articles: Alpha"));
+        assert!(render_report(&conn, "does-not-exist", 10)
+            .unwrap_err()
+            .contains("no article matches"));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn find_article_uses_id_path_unique_stem_then_title() {
+        let articles = vec![
+            sample_article(1, "guides/post.md", "Guides Post"),
+            sample_article(2, "notes/post.md", "Notes Post"),
+            sample_article(3, "solo.md", "Solo Title"),
+        ];
+        assert_eq!(find_article(&articles, " 3 ").unwrap().path, "solo.md");
+        assert_eq!(
+            find_article(&articles, "notes/post.md").unwrap().id,
+            2
+        );
+        assert_eq!(find_article(&articles, "solo").unwrap().title, "Solo Title");
+        assert!(find_article(&articles, "post").is_none());
+        assert_eq!(
+            find_article(&articles, "guides post").unwrap().id,
+            1
+        );
+    }
+
+    fn sample_article(id: i64, path: &str, title: &str) -> ArticleRow {
+        ArticleRow {
+            id,
+            path: path.to_string(),
+            title: title.to_string(),
+            author: String::new(),
+            source_url: String::new(),
+            published_at: String::new(),
+            content_hash: String::new(),
+            reading_time: String::new(),
+            post_id: String::new(),
+            email_digest_subject: String::new(),
+        }
     }
 
     fn scratch(label: &str) -> PathBuf {

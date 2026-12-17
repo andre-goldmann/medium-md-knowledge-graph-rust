@@ -2,8 +2,9 @@
 //!
 //! `run` builds the graph and writes the export. `export` rewrites the concept
 //! pages, related-article reports, and Obsidian vault from the stored graph.
-//! `verify` scores the connection-validity benchmark. `report`, `search`,
-//! `eval`, and `ideas` keep their names and still refuse.
+//! `report` prints one of those reports. `search` queries the FTS index.
+//! `eval` scores labeled pairs. `verify` scores the connection-validity
+//! benchmark. `ideas` keeps its name and still refuses.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -91,10 +92,10 @@ fn run(cli: Cli) -> Result<u8, String> {
     match cli.command {
         Command::Verify { pairs } => verify_command(&settings, &pairs),
         Command::Run { force } => run_command(&settings, force),
-        Command::Report { .. } => not_ported("report"),
+        Command::Report { article } => report_command(&settings, &article),
         Command::Export => export_command(&settings),
-        Command::Search { .. } => not_ported("search"),
-        Command::Eval { .. } => not_ported("eval"),
+        Command::Search { query, limit } => search_command(&settings, &query, limit),
+        Command::Eval { pairs } => eval_command(&settings, &pairs),
         Command::Ideas { .. } => not_ported("ideas"),
     }
 }
@@ -129,6 +130,38 @@ fn run_command(settings: &knowledge::Settings, force: bool) -> Result<u8, String
 }
 
 fn export_command(settings: &knowledge::Settings) -> Result<u8, String> {
+    let conn = open_database(settings)?;
+    let exported = knowledge::export::write_all(&conn, settings)?;
+    print_export(settings, &exported);
+    Ok(0)
+}
+
+fn report_command(settings: &knowledge::Settings, article: &str) -> Result<u8, String> {
+    let conn = open_database(settings)?;
+    let top_n = usize::try_from(settings.export.related_top_n).unwrap_or(0);
+    let report = knowledge::export::render_report(&conn, article, top_n)?;
+    print!("{report}");
+    Ok(0)
+}
+
+fn search_command(settings: &knowledge::Settings, query: &str, limit: i64) -> Result<u8, String> {
+    let conn = open_database(settings)?;
+    println!("{}", knowledge::search::search_json(&conn, query, limit)?);
+    Ok(0)
+}
+
+fn eval_command(settings: &knowledge::Settings, pairs_path: &PathBuf) -> Result<u8, String> {
+    if !pairs_path.exists() {
+        return Err(format!("Pairs file not found: '{}'", pairs_path.display()));
+    }
+    let conn = open_database(settings)?;
+    let pairs = knowledge::eval::load_labeled_pairs(pairs_path)?;
+    let metrics = knowledge::eval::evaluate_pairs(&conn, &pairs)?;
+    println!("{}", knowledge::eval::metrics_to_json(&metrics)?);
+    Ok(0)
+}
+
+fn open_database(settings: &knowledge::Settings) -> Result<rusqlite::Connection, String> {
     let db_path = &settings.paths.database_path;
     if !db_path.exists() {
         return Err(format!(
@@ -136,10 +169,7 @@ fn export_command(settings: &knowledge::Settings) -> Result<u8, String> {
             db_path.display()
         ));
     }
-    let conn = knowledge::graph_store::connect(db_path)?;
-    let exported = knowledge::export::write_all(&conn, settings)?;
-    print_export(settings, &exported);
-    Ok(0)
+    knowledge::graph_store::connect(db_path)
 }
 
 fn stats_as_export(stats: &knowledge::pipeline::RunStats) -> knowledge::export::ExportStats {
@@ -171,7 +201,7 @@ fn print_export(settings: &knowledge::Settings, exported: &knowledge::export::Ex
 
 fn not_ported(command: &str) -> Result<u8, String> {
     Err(format!(
-        "knowledge {command} is not ported yet. knowledge run, export, and verify are."
+        "knowledge {command} is not ported yet. knowledge run, report, export, search, eval, and verify are."
     ))
 }
 

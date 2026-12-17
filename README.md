@@ -11,9 +11,12 @@ The Python checkout stays the source of Article files until `knowledge verify` p
 - Combination evidence: a shared Concept in at most half the run, an explicit link, or semantic similarity at the graph threshold. A Generic concept and a Concept that selected the run do not count.
 - Relationship synthesis: `SHARES_CONCEPT`, `SEMANTICALLY_SIMILAR`, `LINKS_TO`, and tiered `RELATED_TO`.
 - `knowledge run` builds that graph from `articles/`. `knowledge export` rewrites `concepts/`, `export/related/`, and the Obsidian vault in `vault/` from the database.
+- `knowledge report <article>` prints one related-article report. The article argument is an id, a stored path, a unique file stem, or an exact title.
+- `knowledge search <query>` runs the FTS index over articles, chunks, and concepts and prints JSON.
+- `knowledge eval` scores labeled pairs on stored `RELATED_TO` edges: precision, recall, and evidence quality.
 - `knowledge verify` scores `fixtures/evals/connection-validity.pairs.jsonl` against a SQLite graph. The read is read-only.
 
-`report`, `search`, `eval`, and `ideas` keep their command names. Their stages are still open. MiniLM is a zero vector in this build, so similarity edges stay empty until a C++ toolchain can link the model. Candidates are regex phrases, not spaCy. See `docs/adr/0003-in-process-minilm-and-regex-candidates.md`.
+`ideas` keeps its command name. That stage is still open. MiniLM is a zero vector in this build, so similarity edges stay empty until a C++ toolchain can link the model. Candidates are regex phrases, not spaCy. See `docs/adr/0003-in-process-minilm-and-regex-candidates.md`.
 
 ## Layout
 
@@ -32,6 +35,9 @@ The Python checkout stays the source of Article files until `knowledge verify` p
 cargo test
 cargo run -- run
 cargo run -- export
+cargo run -- report <article>
+cargo run -- search <query>
+cargo run -- eval --pairs fixtures/evals/labeled-pairs.yaml
 cargo run -- verify --pairs fixtures/synthetic/connection-validity.pairs.jsonl
 ```
 

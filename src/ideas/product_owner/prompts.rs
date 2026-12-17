@@ -22,10 +22,11 @@ Write two artifacts in German:
 1. \"project_description\": the Idea as a project — the problem, the approach,
    and its standing. The standing judges how the Idea compares with the live
    look and the analyzed ideas, citing ONLY evidence the payload shows.
-   Name a part of the live look that did not succeed in the standing; the
-   parts that succeeded still count. Never call the Idea new: a live look
-   that did not succeed cannot show that, and even a succeeded live look can
-   miss something. A miss the live look recorded as not found is cited as
+   Name an overlap with an analyzed idea when you find one. Name a part
+   of the live look that did not succeed in the standing; the parts that
+   succeeded still count. Never call the Idea new: a live look that did not
+   succeed cannot show that, and even a succeeded live look can miss
+   something. A miss the live look recorded as not found is cited as
    not found. Name a weak standing as weak.
 2. \"backlog\": the work for the project — three epics and eighteen stories.
    Stories 1-11 are the MVP, stories 12-18 the later expansion. Every story

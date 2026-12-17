@@ -167,6 +167,10 @@ mod tests {
 
     const RESPONSE: &str = r##"{"project_description":"# Projektbeschreibung: Shelf\n\n## Problem\nNotizen gehen verloren.\n\n## Ansatz\nEin Regal.\n\n## Beurteilung\nDie Live-Recherche war nicht erfolgreich: eigene Repositories, öffentliche Projekte, vergebene Namen und abgedeckte Prämissen wurden nicht geprüft. Die Idee wird nicht als neu bezeichnet.","standing":"Die Live-Recherche war nicht erfolgreich; die Idee wird nicht als neu bezeichnet.","backlog":"# Backlog\n\n## Epic 1\n\n### Story 1 (mvp)\nAls Nutzer möchte ich Notizen ablegen, damit nichts verloren geht.\n\nAkzeptanzkriterien:\n- Notizen sind auffindbar."}"##;
 
+    const RESPONSE_TWO: &str = r##"{"project_description":"# Projektbeschreibung: Shelf — zweite Fassung\n\n## Problem\nNotizen gehen verloren.\n\n## Ansatz\nEin stableres Regal.\n\n## Beurteilung\nZweite Fassung; die Idee wird weiterhin nicht als neu bezeichnet.","standing":"Zweite Fassung; die Idee wird weiterhin nicht als neu bezeichnet.","backlog":"# Backlog\n\n## Epic 1\n\n### Story 1 (mvp)\nAls Nutzer möchte ich Notizen ablegen, damit nichts verloren geht.\n\nAkzeptanzkriterien:\n- Notizen sind auffindbar."}"##;
+
+    const RESPONSE_PAIR_TOOL: &str = r##"{"project_description":"# Projektbeschreibung: Pair Tool\n\n## Problem\nZwei Werkzeuge.\n\n## Ansatz\nEin Paar.\n\n## Beurteilung\nÜberschneidung mit Shelf: dieselbe Zielgruppe. Die Idee wird nicht als neu bezeichnet.","standing":"Überschneidung mit Shelf; die Idee wird nicht als neu bezeichnet.","backlog":"# Backlog\n\n## Epic 1\n\n### Story 1 (mvp)\nAls Entwickler möchte ich paaren, damit nichts doppelt gebaut wird.\n\nAkzeptanzkriterien:\n- Paare sind sichtbar."}"##;
+
     struct FakeClient {
         calls: usize,
         body: String,
@@ -254,7 +258,7 @@ mod tests {
         settings
     }
 
-    fn client(body: &str) -> FakeClient {
+    fn fresh_client(body: &str) -> FakeClient {
         FakeClient {
             calls: 0,
             body: body.to_string(),
@@ -264,7 +268,7 @@ mod tests {
         }
     }
 
-    fn look() -> FakeLiveLook {
+    fn fresh_look() -> FakeLiveLook {
         FakeLiveLook {
             gathered: 0,
             last_name: None,
@@ -298,8 +302,8 @@ mod tests {
         )
         .unwrap();
         write_report(output, &[fixture_idea("Shelf", &["a.md"])], &[]);
-        let mut client = client(RESPONSE);
-        let mut look = look();
+        let mut client = fresh_client(RESPONSE);
+        let mut look = fresh_look();
         let code = run(&settings, "grok", "Shelf", &mut client, &mut look).unwrap();
         assert_eq!(code, 0);
         assert_eq!(client.calls, 1);
@@ -328,8 +332,8 @@ mod tests {
         let settings = settings_for(&root);
         let output = &settings.ideas.output_dir;
         write_report(output, &[fixture_idea("Pair Tool", &["a.md", "b.md"])], &[]);
-        let mut client = client(RESPONSE);
-        let mut look = look();
+        let mut client = fresh_client(RESPONSE);
+        let mut look = fresh_look();
         let code = run(&settings, "zai", "Pair Tool", &mut client, &mut look).unwrap();
         assert_eq!(code, 0);
         assert_eq!(client.calls, 1);
@@ -355,8 +359,8 @@ mod tests {
         )
         .unwrap();
         write_report(output, &[fixture_idea("Shelf", &["a.md"])], &[]);
-        let mut client = client(RESPONSE);
-        let mut look = look();
+        let mut client = fresh_client(RESPONSE);
+        let mut look = fresh_look();
         run(&settings, "grok", "Shelf", &mut client, &mut look).unwrap();
         assert_eq!(client.calls, 1);
         assert_eq!(client.agent, "grok");
@@ -386,8 +390,8 @@ mod tests {
         let settings = settings_for(&root);
         let output = &settings.ideas.output_dir;
         write_report(output, &[fixture_idea("Shelf", &["a.md"])], &[]);
-        let mut client = client(RESPONSE);
-        let mut look = look();
+        let mut client = fresh_client(RESPONSE);
+        let mut look = fresh_look();
         let error = run(&settings, "claude", "Shelf", &mut client, &mut look).unwrap_err();
         assert!(error.contains("Unknown Agent 'claude'"));
         assert!(error.contains("not asked"));
@@ -406,8 +410,8 @@ mod tests {
         let root = scratch("missing");
         let settings = settings_for(&root);
         let output = &settings.ideas.output_dir;
-        let mut client = client(RESPONSE);
-        let mut look = look();
+        let mut client = fresh_client(RESPONSE);
+        let mut look = fresh_look();
         let error = run(&settings, "grok", "Shelf", &mut client, &mut look).unwrap_err();
         assert!(error.contains("No Idea report found"));
         assert!(error.contains("not asked"));
@@ -430,8 +434,8 @@ mod tests {
                 "name already in the Idea history (proposed on an earlier run)".into(),
             )],
         );
-        let mut client = client(RESPONSE);
-        let mut look = look();
+        let mut client = fresh_client(RESPONSE);
+        let mut look = fresh_look();
         let error = run(&settings, "grok", "Gone", &mut client, &mut look).unwrap_err();
         assert!(error.contains("under Dropped Ideas"));
         assert_eq!(client.calls, 0);
@@ -454,8 +458,8 @@ mod tests {
             }),
         )
         .unwrap();
-        let mut client = client(RESPONSE);
-        let mut look = look();
+        let mut client = fresh_client(RESPONSE);
+        let mut look = fresh_look();
         let history_error =
             run(&settings, "grok", "History Only", &mut client, &mut look).unwrap_err();
         assert!(history_error.contains("only in the Idea history"));
@@ -476,8 +480,8 @@ mod tests {
         let settings = settings_for(&root);
         let output = &settings.ideas.output_dir;
         write_report(output, &[fixture_idea("Shelf", &["a.md"])], &[]);
-        let mut client = client(RESPONSE);
-        let mut look = look();
+        let mut client = fresh_client(RESPONSE);
+        let mut look = fresh_look();
         let code = run(&settings, "grok", "sHELF", &mut client, &mut look).unwrap();
         assert_eq!(code, 0);
         assert_eq!(look.last_name.as_deref(), Some("Shelf"));
@@ -496,8 +500,8 @@ mod tests {
             "## Ideas\n### 1. Überraschung (Single-article Idea)\n\nPitch: x\n";
         fs::create_dir_all(output).unwrap();
         fs::write(run_artifacts::report_path(output), report).unwrap();
-        let mut client = client(RESPONSE);
-        let mut look = look();
+        let mut client = fresh_client(RESPONSE);
+        let mut look = fresh_look();
         let code = run(&settings, "grok", "überraschung", &mut client, &mut look).unwrap();
         assert_eq!(code, 0);
         assert_eq!(look.last_name.as_deref(), Some("Überraschung"));
@@ -513,8 +517,8 @@ mod tests {
         let report = "## Ideas\n### 1. Twin (Combination)\n\nPitch: a\n\n### 2. twin (Single-article Idea)\n\nPitch: b\n";
         fs::create_dir_all(output).unwrap();
         fs::write(run_artifacts::report_path(output), report).unwrap();
-        let mut client = client(RESPONSE);
-        let mut look = look();
+        let mut client = fresh_client(RESPONSE);
+        let mut look = fresh_look();
         let error = run(&settings, "grok", "Twin", &mut client, &mut look).unwrap_err();
         assert!(error.contains("more than one published heading"));
         assert_eq!(client.calls, 0);
@@ -527,13 +531,146 @@ mod tests {
         let settings = settings_for(&root);
         let output = &settings.ideas.output_dir;
         write_report(output, &[fixture_idea("Shelf", &["a.md"])], &[]);
-        let mut client = client("I am afraid I cannot do that.");
-        let mut look = look();
+        let mut client = fresh_client("I am afraid I cannot do that.");
+        let mut look = fresh_look();
         let error = run(&settings, "grok", "Shelf", &mut client, &mut look).unwrap_err();
         assert!(error.contains("could not be used"));
         assert_eq!(client.calls, 1);
         assert!(!artifacts::pair_dir(output, "Shelf").exists());
         assert!(memory::load(output).is_empty());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_second_pass_on_the_same_idea_replaces_the_pair_and_updates_its_one_standing() {
+        let root = scratch("second");
+        let settings = settings_for(&root);
+        let output = &settings.ideas.output_dir;
+        write_report(
+            output,
+            &[
+                fixture_idea("Shelf", &["a.md"]),
+                fixture_idea("Pair Tool", &["a.md", "b.md"]),
+            ],
+            &[],
+        );
+        let mut client = fresh_client(RESPONSE);
+        let mut look = fresh_look();
+        run(&settings, "grok", "Shelf", &mut client, &mut look).unwrap();
+        let mut client = fresh_client(RESPONSE_TWO);
+        let mut look = fresh_look();
+        run(&settings, "grok", "shelf", &mut client, &mut look).unwrap();
+        assert_eq!(client.calls, 1);
+        // The Agent was shown the prior standing of the same analyzed Idea.
+        assert!(client
+            .user
+            .contains("Die Live-Recherche war nicht erfolgreich; die Idee wird nicht als neu bezeichnet."));
+        let dir = artifacts::pair_dir(output, "Shelf");
+        let description = fs::read_to_string(artifacts::description_path(&dir)).unwrap();
+        assert!(description.contains("# Projektbeschreibung: Shelf — zweite Fassung"));
+        let backlog = fs::read_to_string(artifacts::backlog_path(&dir)).unwrap();
+        assert!(backlog.contains("Als Nutzer möchte ich Notizen ablegen"));
+        let memory = memory::load(output);
+        assert_eq!(memory.len(), 1);
+        assert_eq!(memory[0].name, "Shelf");
+        assert_eq!(
+            memory[0].standing,
+            "Zweite Fassung; die Idee wird weiterhin nicht als neu bezeichnet."
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_pass_on_a_different_idea_leaves_the_earlier_pair_in_place() {
+        let root = scratch("other");
+        let settings = settings_for(&root);
+        let output = &settings.ideas.output_dir;
+        write_report(
+            output,
+            &[
+                fixture_idea("Shelf", &["a.md"]),
+                fixture_idea("Pair Tool", &["a.md", "b.md"]),
+            ],
+            &[],
+        );
+        let mut client = fresh_client(RESPONSE);
+        let mut look = fresh_look();
+        run(&settings, "grok", "Shelf", &mut client, &mut look).unwrap();
+        let mut client = fresh_client(RESPONSE_PAIR_TOOL);
+        let mut look = fresh_look();
+        run(&settings, "grok", "Pair Tool", &mut client, &mut look).unwrap();
+        // The Agent is shown each analyzed Idea's name and standing, never
+        // the other Idea's project description or backlog.
+        assert!(client.user.contains("\"name\": \"Shelf\""));
+        assert!(client
+            .user
+            .contains("Die Live-Recherche war nicht erfolgreich; die Idee wird nicht als neu bezeichnet."));
+        assert!(!client.user.contains("# Projektbeschreibung: Shelf"));
+        assert!(!client.user.contains("Als Nutzer möchte ich Notizen ablegen"));
+        assert!(client.system.contains("overlap with an analyzed idea"));
+        // The earlier pair is untouched; the new Idea has its own pair.
+        let shelf = fs::read_to_string(artifacts::description_path(&artifacts::pair_dir(
+            output, "Shelf",
+        )))
+        .unwrap();
+        assert!(shelf.contains("# Projektbeschreibung: Shelf\n"));
+        let pair_tool = fs::read_to_string(artifacts::description_path(&artifacts::pair_dir(
+            output, "Pair Tool",
+        )))
+        .unwrap();
+        assert!(pair_tool.contains("# Projektbeschreibung: Pair Tool"));
+        let memory = memory::load(output);
+        assert_eq!(memory.len(), 2);
+        assert_eq!(memory[0].name, "Shelf");
+        assert_eq!(memory[1].name, "Pair Tool");
+        // An overlap the Agent cites is part of the new standing.
+        assert!(memory[1].standing.contains("Überschneidung mit Shelf"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_hand_edit_is_trusted_and_a_removed_name_stays_absent_with_its_pair() {
+        let root = scratch("hand");
+        let settings = settings_for(&root);
+        let output = &settings.ideas.output_dir;
+        write_report(
+            output,
+            &[
+                fixture_idea("Shelf", &["a.md"]),
+                fixture_idea("Pair Tool", &["a.md", "b.md"]),
+            ],
+            &[],
+        );
+        let mut client = fresh_client(RESPONSE);
+        let mut look = fresh_look();
+        run(&settings, "grok", "Shelf", &mut client, &mut look).unwrap();
+        let mut client = fresh_client(RESPONSE_PAIR_TOOL);
+        let mut look = fresh_look();
+        run(&settings, "grok", "Pair Tool", &mut client, &mut look).unwrap();
+        // A hand edit rewords Shelf's standing and removes Pair Tool's name.
+        fs::write(
+            artifacts::analyzed_path(output),
+            "{\"ideas\":[{\"name\":\"Shelf\",\"standing\":\"Hand-edited standing\"}]}",
+        )
+        .unwrap();
+        let mut client = fresh_client(RESPONSE_TWO);
+        let mut look = fresh_look();
+        run(&settings, "grok", "Shelf", &mut client, &mut look).unwrap();
+        // The edited standing is what the Agent was shown; the removed name
+        // was absent.
+        assert!(client.user.contains("Hand-edited standing"));
+        assert!(!client.user.contains("Pair Tool"));
+        assert!(!client.user.contains("Überschneidung mit Shelf"));
+        // The removed Idea's pair remains in place.
+        assert!(artifacts::description_path(&artifacts::pair_dir(output, "Pair Tool")).is_file());
+        assert!(artifacts::backlog_path(&artifacts::pair_dir(output, "Pair Tool")).is_file());
+        let memory = memory::load(output);
+        assert_eq!(memory.len(), 1);
+        assert_eq!(memory[0].name, "Shelf");
+        assert_eq!(
+            memory[0].standing,
+            "Zweite Fassung; die Idee wird weiterhin nicht als neu bezeichnet."
+        );
         let _ = fs::remove_dir_all(&root);
     }
 }

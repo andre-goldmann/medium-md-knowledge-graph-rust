@@ -15,7 +15,7 @@ The Articles Markdowner has admitted. This reading uses a copy of an Article and
 _Avoid_: corpus, vault, articles folder
 
 **Medium post id**:
-The 12-character identity of an Article. Markdowner admits an Article only when the Article library has none with that id.
+The 12 hex characters that identify an Article. Markdowner admits an Article only when the Article library has none with that id.
 _Avoid_: slug, filename, URL
 
 **Preview**:
@@ -23,11 +23,11 @@ A Medium page whose body a membership wall cuts short. Markdowner does not admit
 _Avoid_: excerpt, teaser, truncated article
 
 **Arrival email**:
-The digest an Article arrived in. It has a subject and may have a calendar day, and a relative publication date is counted back from that day only when the day is present.
+The digest an Article arrived in. It has a subject and may have a calendar day. A relative publication date on that Article stays as printed and is counted back from that day only when the day is present.
 _Avoid_: Quelle, source, link list
 
 **Link list**:
-A named list of Article URLs. An Article admitted from one has no arrival email. A publication day the page shows is stored as an absolute day.
+A named list of Article URLs. An Article admitted from one has no arrival email. A publication day the page shows, including "N days ago" counted back once from the day of the pass, is stored as an absolute day.
 _Avoid_: digest, arrival email
 
 ### The graph
@@ -37,7 +37,7 @@ A Medium post saved as Markdown. It has a title, and it may have an author, a pu
 _Avoid_: file, document, page, post
 
 **Publication date**:
-The calendar day an Article was published. A relative day in the file is counted back from the day of the email the Article arrived in, and that day stays fixed. Some Articles have none.
+The calendar day an Article was published. A relative day still written on the Article is counted back from the arrival email's day when that day is present, and that day stays fixed. A link-list Article stores an absolute day instead. Some Articles have none.
 _Avoid_: Veröffentlicht, timestamp
 
 **Concept**:

@@ -8,7 +8,7 @@ The reply is German and addresses Walle.
 
 The Article library is `C:\Users\andre\workspace\medium`. From WSL that directory is `/mnt/c/Users/andre/workspace/medium`.
 
-An Article is one top-level Markdown file in that directory. Its Medium post id is the 12 hex characters before `.md` in the file name. Compare ids in lowercase.
+An Article is one top-level Markdown document in that directory. Its Medium post id is the 12 hex characters before `.md` in its name. Compare ids in lowercase.
 
 A pass only adds an Article whose Medium post id is absent. An id that is already there stays as stored, including when the stored body is a preview. The pass deletes nothing.
 
@@ -28,11 +28,11 @@ A link that is not a Medium Article is skipped: a profile, a tag, a topic, anoth
 
 The reply reports every link, in the form under Reply.
 
-The arrival email, the link list, a single URL, and a preview each have a pass below. Those passes use the file name, the metadata, and the reply in this document.
+The arrival email, the link list, a single URL, and a preview each have a pass below. Those passes use the Article name, the metadata, and the reply in this document.
 
-## File name
+## Article name
 
-The file name is the slugified title, a hyphen, the lowercase Medium post id, and `.md`.
+The Article's name is the slugified title, a hyphen, the lowercase Medium post id, and `.md`.
 
 1. Remove apostrophes and quotation marks so the letters on either side join (`It's` becomes `Its`, `You're` becomes `Youre`).
 2. Turn every run of characters that are not ASCII letters or digits into one hyphen.
@@ -42,11 +42,11 @@ The file name is the slugified title, a hyphen, the lowercase Medium post id, an
 
 `10 MCP Servers That Give AI Some Seriously Unexpected Abilities` with id `ebd1861a3bff` is `10-mcp-servers-that-give-ai-some-seriously-unexpected-abilities-ebd1861a3bff.md`.
 
-The name is lowercase ASCII. The characters dropped in step 2 are the ones Windows rejects in a file name.
+The name is lowercase ASCII. The characters dropped in step 2 are the ones Windows rejects in a name.
 
 ## Metadata
 
-The file is the title as an H1, a blank line, the metadata lines that apply, a blank line, then the Article body.
+The Article opens with the title as an H1, a blank line, the metadata lines that apply, a blank line, then the body.
 
 Write the metadata lines in this order. Omit a line whose value is missing. A missing author, reading time, or publication date is omitted.
 
@@ -55,9 +55,9 @@ Write the metadata lines in this order. Omit a line whose value is missing. A mi
 - `**Original-URL:**` the canonical URL of the page the link reached
 - `**Lesezeit:**` the reading time the page shows, in the page's own words (`7 min read`)
 - `**Medium-Post-ID:**` the lowercase Medium post id
-- one provenance line, `**Quelle (E-Mail):**` for an arrival email or `**Quelle:**` for a link list
+- the arrival-email line `**Quelle (E-Mail):**`, or the link-list line `**Quelle:**`
 
-`Original-URL` and `Medium-Post-ID` are always present on an admitted Article. An admitted Article has one provenance line. The label is the one the Article library already writes; the words name that line, not a second concept.
+`Original-URL` and `Medium-Post-ID` are always present on an admitted Article. An admitted Article has one of those two lines, written with the label the Article library already uses.
 
 The body keeps the Article's own wording. Images stay remote Markdown links. A closing follow note that Medium shows after the ending is part of the body.
 
@@ -65,7 +65,7 @@ The body keeps the Article's own wording. Images stay remote Markdown links. A c
 
 Walle hands one URL that already shows its Medium post id. Read that id and apply the library check as One pass describes.
 
-When the id is absent, open the page. Admit the Article when Preview and the browser calls the page a full Article. Record the title and the canonical URL of the page. Omit a missing author or reading time. Keep images as remote links and keep the Article's own wording. Include a closing follow note when the page shows one after the ending. Store an absolute publication day as the page shows it (`Dec 13, 2026`). A paste of only that URL is a link list, so the publication day and the provenance line come from Link list.
+When the id is absent, open the page. Admit the Article when Preview and the browser calls the page a full Article. Record the title and the canonical URL of the page. Omit a missing author or reading time. Keep images as remote links and keep the Article's own wording. Include a closing follow note when the page shows one after the ending. Store an absolute publication day as the page shows it (`Dec 13, 2026`). A paste of only that URL is a link list, so the publication day and the link-list line come from Link list.
 
 The reply names the admitted Article and the Medium post id that was already admitted.
 
@@ -73,12 +73,12 @@ The reply names the admitted Article and the Medium post id that was already adm
 
 Decide Link list first. A paste that remains, and that has a subject, is an arrival email. The subject is the value of a `Subject:` or `Betreff:` line when that line is present. Otherwise it is the first non-URL line that is not only a date, including a digest title with no `Subject:` line. A calendar day is present when the paste contains a day written `D Mon YYYY`.
 
-Admit each new Article in the paste in this one pass. Write the same provenance line on every Article this email admits:
+Admit each new Article in the paste in this one pass. Write the same arrival-email line on every Article this email admits:
 
 - When the paste includes a calendar day, `**Quelle (E-Mail):**` is the subject, a space, and that day in parentheses, keeping a weekday and a time the paste already has. `Digest title (Fri, 18 Dec 2026 06:20:00 +0000 (UTC))` matches the library. A subject that already ends with that parenthesis is the whole value.
 - When the paste has a subject and no calendar day, `**Quelle (E-Mail):**` is the subject alone. The pass invents no calendar day.
 
-Leave `N day ago` and `N days ago` as printed in `**Veröffentlicht:**`, whether or not the paste has a calendar day. With no email day, that printed relative day is no publication date. Store an absolute day the page shows as the page shows it. Omit `**Veröffentlicht:**` when the page shows no publication day.
+Leave `N day ago` and `N days ago` as printed in `**Veröffentlicht:**`, whether or not the paste has a calendar day. With no email day, that printed relative day is no publication date. An ideas run counts a printed relative day back from the arrival email when that email's day is present, and this pass does not rewrite it (ADR-0001). Store an absolute day the page shows as the page shows it. Omit `**Veröffentlicht:**` when the page shows no publication day.
 
 The library check, a tracking URL, and a link that is not a Medium Article follow One pass.
 
@@ -100,13 +100,13 @@ An Article already in the library stays unchanged when the same Medium post id i
 
 Decide a link list before an arrival email. The input is a link list in three cases:
 
-- Walle hands a file of URLs. The list name is the file's name, such as `medium_links.txt`. Each URL in the file is a link. A blank line is not a link.
+- Walle hands a named list of URLs. The list name is that name, such as `medium_links.txt`. Each URL in the list is a link. A blank line is not a link.
 - Walle pastes URLs and names the list in the same message with `Liste:`, `Linkliste:`, or `link list:`. The list name is the text after that label. A named list stays a link list when the message also contains a day.
 - Walle pastes only URLs and gives no name. The list name is the calendar day of the pass, written `YYYY-MM-DD`.
 
 A non-URL line that is not one of those labels is a subject, so the paste is an arrival email. Each admitted Article from a link list records `**Quelle:**` and that list name. It has no `**Quelle (E-Mail):**` line. The pass invents no arrival email.
 
-A publication day the page shows is stored as the page shows it. `N day ago` and `N days ago` are counted back once from the calendar day of the pass and stored as an absolute day in the library's form. The pass day 18 December 2026 and `3 days ago` is `Dec 15, 2026`. Count calendar days across month ends: 1 March 2026 and `1 day ago` is `Feb 28, 2026`.
+A publication day the page shows is stored as the page shows it. `N day ago` and `N days ago` are counted back once from the calendar day of the pass and stored as an absolute day in the library's form (ADR-0007). The pass day 18 December 2026 and `3 days ago` is `Dec 15, 2026`. Count calendar days across month ends: 1 March 2026 and `1 day ago` is `Feb 28, 2026`. ADR-0001 still counts a relative day that was left as printed, and only from an arrival email. A link list has no arrival email, so the stored day is already absolute.
 
 A full Article whose page shows no publication day is still admitted. Omit `**Veröffentlicht:**`. Omit a missing author or reading time.
 
@@ -118,7 +118,7 @@ The reply reports each link as admitted or already admitted, and uses the other 
 
 Address Walle. One line per link, in the order of the input.
 
-- Admitted: `Zugelassen: <title> (<file name>)`
+- Admitted: `Zugelassen: <title> (<Article name>)`
 - Already admitted: `Bereits zugelassen: <medium post id>`
 - Preview skipped: `Vorschau übersprungen: <url>`
 - Not a Medium Article: `Kein Medium-Artikel: <url>`

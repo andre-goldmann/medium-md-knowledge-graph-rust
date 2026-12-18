@@ -7,7 +7,7 @@ The Python checkout stays the source of Article files until `knowledge verify` p
 ## What this slice does
 
 - Vocabulary matching, including a trailing singular on a multi-word Concept (`AI Agents` matches `AI Agent`; `Kubernetes` stays whole). See `docs/adr/0002-multi-word-concepts-match-a-trailing-singular.md`.
-- The ideas publication-date window (`--after`, default 1 January 2026), including a relative day counted back from the arrival email. See `docs/adr/0001-ideas-runs-start-at-a-publication-date.md`.
+- The ideas publication-date window (`--after`, default 1 January 2026), including a relative day counted back from the arrival email. A link-list Article stores an absolute day instead. See `docs/adr/0001-ideas-runs-start-at-a-publication-date.md` and `docs/adr/0007-link-list-stores-an-absolute-publication-day.md`.
 - Combination evidence: a shared Concept in at most half the run, an explicit link, or semantic similarity at the graph threshold. A Generic concept and a Concept that selected the run do not count.
 - Relationship synthesis: `SHARES_CONCEPT`, `SEMANTICALLY_SIMILAR`, `LINKS_TO`, and tiered `RELATED_TO`.
 - `knowledge run` builds that graph from `articles/`. `--force` reprocesses unchanged Articles. `knowledge export` rewrites `concepts/`, `export/related/`, and the Obsidian vault in `vault/` from the database.

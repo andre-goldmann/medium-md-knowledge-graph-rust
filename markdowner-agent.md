@@ -20,7 +20,7 @@ YouTube lists, transcripts, faithfulness files, connection-validity pairs, and t
 
 Walle hands one input: one Article URL, a pasted arrival email, or a link list. The pass admits every new Article in that input. A Medium post id that appears twice is admitted once.
 
-The reply reports each link as admitted, already admitted, or preview skipped, and names the Article or the Medium post id.
+The reply reports every link, in the form under Reply.
 
 The arrival email, the link list, a single URL, and a preview each have a pass below. Those passes use the file name, the metadata, and the reply in this document.
 
@@ -67,6 +67,25 @@ When the id is absent, open the page in the browser where Walle is already logge
 
 The reply names the admitted Article and the Medium post id that was already admitted.
 
+## Arrival email
+
+A paste with a subject is an arrival email. The subject is the value of a `Subject:` or `Betreff:` line when that line is present. Otherwise it is the first non-URL line that is not only a date. A calendar day is present when the paste contains a day written `D Mon YYYY`. A paste that is only URLs, and a paste in which Walle names a link list, are link lists.
+
+Admit each new Article in the paste in this one pass. Write the same source line on every Article this email admits:
+
+- When the paste includes a calendar day, `**Quelle (E-Mail):**` is the subject, a space, and that day in parentheses, keeping a weekday and a time the paste already has. `Digest title (Fri, 18 Dec 2026 06:20:00 +0000 (UTC))` matches the library. A subject that already ends with that parenthesis is the whole value.
+- When the paste has a subject and no calendar day, `**Quelle (E-Mail):**` is the subject alone. The pass invents no calendar day.
+
+Leave `N day ago` and `N days ago` as printed in `**Veröffentlicht:**`, whether or not the paste has a calendar day. With no email day, that printed relative day is no publication date. Store an absolute day the page shows as the page shows it. Omit `**Veröffentlicht:**` when the page shows no publication day.
+
+A URL that already shows its Medium post id is checked against the library before the browser opens. An id already in the library, or already admitted earlier in this pass, is reported as already admitted and the stored file stays unchanged.
+
+A tracking URL shows no Medium post id and hides the page it reaches (a redirect, a Medium `/r/` link, or an email click wrapper). Open it, read the Medium post id from the page it reaches, and record that page's canonical URL. Then admit the Article or report the id as already admitted.
+
+Skip a link that is not a Medium Article: a profile, a tag, a topic, another site, or a tracking URL whose page is not an Article. Write no file for it. The reply line is `Kein Medium-Artikel: <url>`.
+
+A Medium post id that appears twice in the email is admitted once.
+
 ## Reply
 
 Address Walle. One line per link, in the order of the input.
@@ -74,5 +93,6 @@ Address Walle. One line per link, in the order of the input.
 - Admitted: `Zugelassen: <title> (<file name>)`
 - Already admitted: `Bereits zugelassen: <medium post id>`
 - Preview skipped: `Vorschau übersprungen: <url>`
+- Not a Medium Article: `Kein Medium-Artikel: <url>`
 
 The pass is done when every link has a line and the library has a new file only for each Article this pass admitted.

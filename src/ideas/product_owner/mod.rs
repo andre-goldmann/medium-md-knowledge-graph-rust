@@ -56,6 +56,18 @@ pub fn run_pass(
 ) -> Result<u8, String> {
     let output_dir = settings.ideas.output_dir.clone();
     super::reject_output_dir(&output_dir, &settings.paths.articles_dir)?;
+    memory::with_output_lock(&output_dir, || {
+        run_pass_locked(settings, request, client, live_look)
+    })
+}
+
+fn run_pass_locked(
+    settings: &Settings,
+    request: &PassRequest,
+    client: &mut dyn ModelClient,
+    live_look: &mut dyn LiveLook,
+) -> Result<u8, String> {
+    let output_dir = settings.ideas.output_dir.clone();
     let agent = client::validate_agent_for("product owner pass", NOT_ASKED, request.agent)?;
     let report_text = read_report(&output_dir)?;
     let parsed = report::parse_report(&report_text);
@@ -70,6 +82,9 @@ pub fn run_pass(
         format!("The Agent's response could not be used: {err}. Nothing was written.")
     })?;
     let dir = pair_dir_for(&output_dir, &idea.name, &analyzed);
+    let artifact_dir = dir
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned());
     fs::create_dir_all(&dir)
         .map_err(|err| format!("failed to create '{}': {err}", dir.display()))?;
     fs::write(
@@ -88,7 +103,12 @@ pub fn run_pass(
             artifacts::backlog_path(&dir).display()
         )
     })?;
-    memory::upsert(&mut analyzed, &idea.name, &parsed_response.standing);
+    memory::upsert(
+        &mut analyzed,
+        &idea.name,
+        &parsed_response.standing,
+        artifact_dir,
+    );
     memory::store(&output_dir, &analyzed)?;
     let failed = look.not_succeeded_parts();
     if failed.is_empty() {
@@ -127,6 +147,14 @@ fn pair_dir_for(
     idea_name: &str,
     analyzed: &[memory::AnalyzedIdea],
 ) -> std::path::PathBuf {
+    if let Some(entry) = analyzed
+        .iter()
+        .find(|entry| names_match(&entry.name, idea_name))
+    {
+        if let Some(ref dir_name) = entry.artifact_dir {
+            return output_dir.join(artifacts::PAIR_DIR_NAME).join(dir_name);
+        }
+    }
     let base = artifacts::pair_dir(output_dir, idea_name);
     let collides = analyzed.iter().any(|entry| {
         !names_match(&entry.name, idea_name)

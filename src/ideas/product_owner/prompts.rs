@@ -100,6 +100,7 @@ mod tests {
         let analyzed = vec![AnalyzedIdea {
             name: "Earlier".into(),
             standing: "an earlier standing".into(),
+            artifact_dir: None,
         }];
         let payload = user_payload("Grok", &idea, &look, &analyzed);
         assert!(payload.contains("### 1. Shelf (Single-article Idea)"));

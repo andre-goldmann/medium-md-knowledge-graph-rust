@@ -15,43 +15,65 @@ const DOMAIN_ENDINGS: [&str; 10] = [
 
 const HOST_WAIT: Duration = Duration::from_secs(2);
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DomainProbeOutcome {
+    pub taken: Vec<String>,
+    pub probe_notes: Vec<String>,
+}
+
 pub trait DomainLookup {
     /// The resolving domains of `name_slug` among the probed endings.
-    fn probe(&self, name_slug: &str) -> Result<Vec<String>, String>;
+    fn probe(&self, name_slug: &str) -> Result<DomainProbeOutcome, String>;
 }
 
 pub struct HostLookup;
 
 impl DomainLookup for HostLookup {
-    fn probe(&self, name_slug: &str) -> Result<Vec<String>, String> {
+    fn probe(&self, name_slug: &str) -> Result<DomainProbeOutcome, String> {
         let mut taken = Vec::new();
-        let mut failures = 0;
+        let mut probe_notes = Vec::new();
         for ending in DOMAIN_ENDINGS {
             let domain = format!("{name_slug}.{ending}");
             match host_status(&domain) {
-                Ok(true) => taken.push(domain),
-                Ok(false) => {}
-                Err(_) => failures += 1,
+                Ok(HostOutcome::Taken) => taken.push(domain),
+                Ok(HostOutcome::Miss) | Ok(HostOutcome::Error) => {}
+                Err(reason) => probe_notes.push(format!("{domain}: {reason}")),
             }
         }
-        if taken.is_empty() && failures == DOMAIN_ENDINGS.len() {
+        if taken.is_empty() && probe_notes.len() == DOMAIN_ENDINGS.len() {
             return Err(
                 "the host CLI could not reach a resolver; domains were not checked".to_string(),
             );
         }
-        Ok(taken)
+        Ok(DomainProbeOutcome { taken, probe_notes })
     }
 }
 
-fn host_status(domain: &str) -> Result<bool, String> {
+fn host_status(domain: &str) -> Result<HostOutcome, String> {
     let mut command = Command::new("host");
     command.args(["-W", "2", domain]);
     let output = run_with_timeout(command, HOST_WAIT, "host").map_err(host_error)?;
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
-    match classify_host_output(&text, output.status.success()) {
-        HostOutcome::Taken => Ok(true),
-        HostOutcome::Miss => Ok(false),
-        HostOutcome::Error => Err("host returned no answer".to_string()),
+    let outcome = classify_host_output(&text, output.status.success());
+    match outcome {
+        HostOutcome::Error => Err(
+            resolver_failure_detail(&text)
+                .unwrap_or_else(|| "host returned no answer".to_string()),
+        ),
+        other => Ok(other),
+    }
+}
+
+fn resolver_failure_detail(text: &str) -> Option<String> {
+    let lower = text.to_lowercase();
+    if lower.contains("servfail")
+        || lower.contains("timed out")
+        || lower.contains("no servers could be reached")
+        || lower.contains("connection refused")
+    {
+        Some(text.trim().to_string())
+    } else {
+        None
     }
 }
 
@@ -84,6 +106,12 @@ fn classify_host_output(text: &str, success: bool) -> HostOutcome {
     if !success && text.trim().is_empty() {
         return HostOutcome::Error;
     }
+    if resolver_failure_detail(text).is_some() {
+        return HostOutcome::Error;
+    }
+    if !success {
+        return HostOutcome::Error;
+    }
     HostOutcome::Miss
 }
 
@@ -109,6 +137,17 @@ mod tests {
             HostOutcome::Miss
         );
         assert_eq!(classify_host_output("", false), HostOutcome::Error);
+        assert_eq!(
+            classify_host_output(
+                "Host foo.com not found: 2(SERVFAIL)",
+                false
+            ),
+            HostOutcome::Error
+        );
+        assert_eq!(
+            classify_host_output(";; connection timed out; no servers could be reached", false),
+            HostOutcome::Error
+        );
         // A domain with records but no address is not a website: a miss.
         assert_eq!(
             classify_host_output("github.com mail is handled by 0 x.com.", true),
@@ -119,10 +158,10 @@ mod tests {
     #[test]
     #[ignore = "runs the real host CLI"]
     fn the_real_host_lookup_classifies_domains() {
-        assert_eq!(host_status("github.com").unwrap(), true);
+        assert_eq!(host_status("github.com").unwrap(), HostOutcome::Taken);
         assert_eq!(
             host_status("this-domain-surely-does-not-exist-xyz123.com").unwrap(),
-            false
+            HostOutcome::Miss
         );
     }
 }

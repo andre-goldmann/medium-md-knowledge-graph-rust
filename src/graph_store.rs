@@ -91,14 +91,90 @@ pub fn upsert_concept(
     let id = conn
         .query_row("SELECT id FROM concepts WHERE name = ?1", [name], |row| row.get(0))
         .map_err(|err| err.to_string())?;
+    replace_concept_aliases(conn, id, aliases)?;
+    Ok(id)
+}
+
+/// The alias list for one Concept matches the merged vocabulary exactly.
+pub fn replace_concept_aliases(
+    conn: &Connection,
+    concept_id: i64,
+    aliases: &[String],
+) -> Result<(), String> {
+    conn.execute(
+        "DELETE FROM concept_aliases WHERE concept_id = ?1",
+        [concept_id],
+    )
+    .map_err(|err| err.to_string())?;
     for alias in aliases {
         conn.execute(
-            "INSERT INTO concept_aliases (concept_id, alias) VALUES (?1, ?2) ON CONFLICT(alias) DO NOTHING",
-            params![id, alias],
+            "INSERT INTO concept_aliases (concept_id, alias) VALUES (?1, ?2)
+             ON CONFLICT(alias) DO UPDATE SET concept_id = excluded.concept_id",
+            params![concept_id, alias],
         )
         .map_err(|err| err.to_string())?;
     }
-    Ok(id)
+    Ok(())
+}
+
+pub fn with_savepoint(
+    conn: &Connection,
+    name: &str,
+    work: impl FnOnce(&Connection) -> Result<(), String>,
+) -> Result<(), String> {
+    conn.execute_batch(&format!("SAVEPOINT {name}"))
+        .map_err(|err| err.to_string())?;
+    match work(conn) {
+        Ok(()) => conn
+            .execute_batch(&format!("RELEASE {name}"))
+            .map_err(|err| err.to_string()),
+        Err(err) => {
+            let _ = conn.execute_batch(&format!("ROLLBACK TO {name}"));
+            Err(err)
+        }
+    }
+}
+
+pub fn with_transaction(
+    conn: &Connection,
+    work: impl FnOnce(&Connection) -> Result<(), String>,
+) -> Result<(), String> {
+    conn.execute_batch("BEGIN IMMEDIATE")
+        .map_err(|err| err.to_string())?;
+    match work(conn) {
+        Ok(()) => conn
+            .execute_batch("COMMIT")
+            .map_err(|err| err.to_string()),
+        Err(err) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(err)
+        }
+    }
+}
+
+pub fn remove_stages(conn: &Connection, path: &str, drop: &[&str]) -> Result<(), String> {
+    let row: Option<(String, String, String, String)> = conn
+        .query_row(
+            "SELECT content_hash, model_version, processing_version, stages_completed
+             FROM processing_state WHERE path = ?1",
+            [path],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            },
+        )
+        .ok();
+    let Some((hash, model, version, prior)) = row else {
+        return Ok(());
+    };
+    let mut completed: Vec<String> = serde_json::from_str(&prior).unwrap_or_default();
+    completed.retain(|stage| !drop.iter().any(|remove| *remove == stage));
+    let refs: Vec<&str> = completed.iter().map(String::as_str).collect();
+    record_state(conn, path, &hash, &refs, &model, &version)
 }
 
 pub fn replace_chunks(
@@ -433,8 +509,6 @@ pub fn resolved_links(conn: &Connection) -> Result<Vec<crate::relationships::Lin
 pub fn replace_relationships(conn: &Connection, records: &[RelationshipRecord]) -> Result<(), String> {
     conn.execute("DELETE FROM article_relationships", [])
         .map_err(|err| err.to_string())?;
-    conn.execute("DELETE FROM chunk_similarities", [])
-        .map_err(|err| err.to_string())?;
     for record in records {
         let evidence = serde_json::to_string(&record.evidence).unwrap_or_else(|_| "[]".into());
         conn.execute(
@@ -462,12 +536,74 @@ pub fn replace_similarities(
     model_version: &str,
     processing_version: &str,
 ) -> Result<(), String> {
+    conn.execute("DELETE FROM chunk_similarities", [])
+        .map_err(|err| err.to_string())?;
     for (source, target, score) in rows {
         conn.execute(
             "INSERT INTO chunk_similarities
                 (source_chunk_id, target_chunk_id, similarity, model_version, processing_version)
              VALUES (?1, ?2, ?3, ?4, ?5)",
             params![source, target, score, model_version, processing_version],
+        )
+        .map_err(|err| err.to_string())?;
+    }
+    Ok(())
+}
+
+pub fn replace_pair_diagnostics(conn: &Connection, diagnostics: &[Value]) -> Result<(), String> {
+    conn.execute("DELETE FROM pair_diagnostics", [])
+        .map_err(|err| err.to_string())?;
+    for row in diagnostics {
+        let Some(map) = row.as_object() else {
+            continue;
+        };
+        let source_id = map
+            .get("source_id")
+            .and_then(Value::as_i64)
+            .ok_or_else(|| "pair diagnostic missing source_id".to_string())?;
+        let target_id = map
+            .get("target_id")
+            .and_then(Value::as_i64)
+            .ok_or_else(|| "pair diagnostic missing target_id".to_string())?;
+        let semantic_score = map
+            .get("semantic_score")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        let idf_weighted_jaccard = map
+            .get("idf_weighted_jaccard")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        let specific_shared = serde_json::to_string(
+            map.get("specific_shared").unwrap_or(&Value::Array(vec![])),
+        )
+        .unwrap_or_else(|_| "[]".into());
+        let generic_shared = serde_json::to_string(
+            map.get("generic_shared").unwrap_or(&Value::Array(vec![])),
+        )
+        .unwrap_or_else(|_| "[]".into());
+        let specific_idf_sum = map
+            .get("specific_idf_sum")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        let fired_rules = serde_json::to_string(
+            map.get("fired_rules").unwrap_or(&Value::Array(vec![])),
+        )
+        .unwrap_or_else(|_| "[]".into());
+        conn.execute(
+            "INSERT INTO pair_diagnostics (
+                source_id, target_id, semantic_score, idf_weighted_jaccard,
+                specific_shared, generic_shared, specific_idf_sum, fired_rules)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                source_id,
+                target_id,
+                semantic_score,
+                idf_weighted_jaccard,
+                specific_shared,
+                generic_shared,
+                specific_idf_sum,
+                fired_rules,
+            ],
         )
         .map_err(|err| err.to_string())?;
     }
@@ -564,4 +700,47 @@ pub fn rebuild_fts(conn: &Connection) -> Result<(), String> {
 #[allow(dead_code)]
 fn _value_unused(value: Value) -> Value {
     value
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::SCHEMA_SQL;
+
+    fn memory_conn() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+        conn.execute_batch(SCHEMA_SQL).unwrap();
+        conn
+    }
+
+    #[test]
+    fn concept_aliases_replace_obsolete_and_reassigned_mappings() {
+        let conn = memory_conn();
+        conn.execute(
+            "INSERT INTO concepts (id, name, category, status, created_at) VALUES (1, 'A', 'tech', 'approved', 't')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO concepts (id, name, category, status, created_at) VALUES (2, 'B', 'tech', 'approved', 't')",
+            [],
+        )
+        .unwrap();
+        replace_concept_aliases(&conn, 1, &["kafka".into()]).unwrap();
+        replace_concept_aliases(&conn, 2, &["streams".into()]).unwrap();
+        replace_concept_aliases(&conn, 2, &["kafka".into()]).unwrap();
+        let owner: i64 = conn
+            .query_row(
+                "SELECT concept_id FROM concept_aliases WHERE alias = 'kafka'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(owner, 2);
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM concept_aliases", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 1);
+    }
 }

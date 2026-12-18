@@ -50,11 +50,15 @@ pub fn find_related_articles(
     require_phase4(settings)?;
     let mut statement = conn
         .prepare(
-            "SELECT ar.target_id, a.path, a.title, ar.score, ar.evidence
+            "SELECT partner.id, partner.path, partner.title, ar.score, ar.evidence
              FROM article_relationships ar
-             JOIN articles a ON a.id = ar.target_id
-             WHERE ar.source_id = ?1 AND ar.relationship_type = 'RELATED_TO'
-             ORDER BY ar.score DESC, a.path
+             JOIN articles partner ON partner.id = CASE
+                 WHEN ar.source_id = ?1 THEN ar.target_id
+                 ELSE ar.source_id
+             END
+             WHERE ar.relationship_type = 'RELATED_TO'
+               AND (ar.source_id = ?1 OR ar.target_id = ?1)
+             ORDER BY ar.score DESC, partner.path
              LIMIT ?2",
         )
         .map_err(|err| err.to_string())?;
@@ -272,9 +276,12 @@ mod tests {
         assert_eq!(sections[0]["heading_path"], "Intro");
         assert_eq!(sections[0]["token_count"], 5);
 
-        let related = find_related_articles(&conn, &settings, 1, 5).unwrap();
-        assert_eq!(related[0]["target_id"], 2);
-        assert_eq!(related[0]["target_path"], "b.md");
+        let related_from_a = find_related_articles(&conn, &settings, 1, 5).unwrap();
+        assert_eq!(related_from_a[0]["target_id"], 2);
+        assert_eq!(related_from_a[0]["target_path"], "b.md");
+        let related_from_b = find_related_articles(&conn, &settings, 2, 5).unwrap();
+        assert_eq!(related_from_b[0]["target_id"], 1);
+        assert_eq!(related_from_b[0]["target_path"], "a.md");
         let evidence = get_relationship_evidence(&conn, &settings, 1, 2).unwrap();
         assert_eq!(evidence[0]["relationship_type"], "RELATED_TO");
         assert_eq!(evidence[0]["evidence"][0]["concept"], "Apache Kafka");

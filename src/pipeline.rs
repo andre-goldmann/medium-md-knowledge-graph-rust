@@ -55,7 +55,7 @@ pub fn run_pipeline(
     )?;
     let matchers = vocab::build_matchers(&vocabulary)?;
     let alias_index = vocab::build_alias_index(&vocabulary);
-    let files = scan_articles(articles_dir, &settings.paths.exclude_dirs);
+    let files = scan_articles(articles_dir, &settings.paths.exclude_dirs)?;
     let mut hashes = BTreeMap::new();
     for path in &files {
         let rel = rel_path(articles_dir, path);
@@ -97,6 +97,7 @@ pub fn run_pipeline(
     for article in crate::storage::list_article_paths(&conn)? {
         articles_by_path.insert(article.path, article.id);
     }
+    let prev_inventory: BTreeSet<String> = articles_by_path.keys().cloned().collect();
     for rel in &to_process {
         let text = fs::read_to_string(articles_dir.join(rel))
             .map_err(|err| format!("failed to read '{rel}': {err}"))?;
@@ -122,64 +123,91 @@ pub fn run_pipeline(
     for rel in &to_process {
         let parsed = parsed_by_path.get(rel).unwrap();
         let article_id = articles_by_path[rel];
-        let chunks = chunk::chunk_prose(&parsed.prose_blocks, &settings.chunking, &mut |text| {
-            encoder.count_tokens(text)
-        });
-        let stored = graph_store::replace_chunks(
+        let rel_path = rel.clone();
+        let content_hash = hashes.get(rel).cloned().unwrap_or_default();
+        graph_store::with_savepoint(&conn, "article", |conn| {
+            graph_store::remove_stages(conn, &rel_path, &["1", "2", "3", "4"])?;
+            let chunks = chunk::chunk_prose(&parsed.prose_blocks, &settings.chunking, &mut |text| {
+                encoder.count_tokens(text)
+            });
+            let stored = graph_store::replace_chunks(
+                conn,
+                article_id,
+                &chunks
+                    .iter()
+                    .map(|chunk| {
+                        (
+                            chunk.position,
+                            chunk.heading_path.clone(),
+                            chunk.text.clone(),
+                            chunk.token_count,
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            )?;
+            stats.chunks_stored += stored.len();
+            store_mentions(
+                conn,
+                article_id,
+                parsed,
+                &chunks,
+                &stored,
+                &matchers,
+                &vocabulary,
+                &categories,
+                &alias_index,
+                &mut concept_ids,
+                settings.relationships.salient_min_count,
+                settings.extraction.max_candidate_noun_phrases,
+                nlp.as_ref()
+                    .ok_or_else(|| "the spaCy model is loaded when an article is processed".to_string())?,
+                &processing_version,
+                &mut stats,
+            )?;
+            let links = parse::resolve_links(parsed, &all_paths);
+            let rows: Vec<(String, String, String, String, Option<i64>, Option<String>)> = links
+                .into_iter()
+                .map(|link| {
+                    let target_id = link
+                        .target_article_path
+                        .as_ref()
+                        .and_then(|path| articles_by_path.get(path).copied());
+                    (
+                        link.link_type,
+                        link.target,
+                        link.label,
+                        link.source_heading_path,
+                        target_id,
+                        link.target_article_path,
+                    )
+                })
+                .collect();
+            graph_store::replace_links(conn, article_id, &rows, &processing_version)?;
+            graph_store::record_state(
+                conn,
+                &rel_path,
+                &content_hash,
+                &["1", "2", "3", "4"],
+                &model_version,
+                &processing_version,
+            )?;
+            Ok(())
+        })?;
+        stats.processed += 1;
+    }
+
+    let keep_set: BTreeSet<String> = keep.iter().cloned().collect();
+    if prev_inventory != keep_set {
+        refresh_stored_links(
             &conn,
-            article_id,
-            &chunks
-                .iter()
-                .map(|chunk| (chunk.position, chunk.heading_path.clone(), chunk.text.clone(), chunk.token_count))
-                .collect::<Vec<_>>(),
-        )?;
-        stats.chunks_stored += stored.len();
-        store_mentions(
-            &conn,
-            article_id,
-            parsed,
-            &chunks,
-            &stored,
-            &matchers,
-            &vocabulary,
-            &categories,
-            &alias_index,
-            &mut concept_ids,
-            settings.relationships.salient_min_count,
-            settings.extraction.max_candidate_noun_phrases,
-            nlp.as_ref()
-                .ok_or_else(|| "the spaCy model is loaded when an article is processed".to_string())?,
-            &processing_version,
-            &mut stats,
-        )?;
-        let links = parse::resolve_links(parsed, &all_paths);
-        let rows: Vec<(String, String, String, String, Option<i64>, Option<String>)> = links
-            .into_iter()
-            .map(|link| {
-                let target_id = link
-                    .target_article_path
-                    .as_ref()
-                    .and_then(|path| articles_by_path.get(path).copied());
-                (
-                    link.link_type,
-                    link.target,
-                    link.label,
-                    link.source_heading_path,
-                    target_id,
-                    link.target_article_path,
-                )
-            })
-            .collect();
-        graph_store::replace_links(&conn, article_id, &rows, &processing_version)?;
-        graph_store::record_state(
-            &conn,
-            rel,
-            hashes.get(rel).map(String::as_str).unwrap_or(""),
-            &["1", "2", "3", "4"],
+            articles_dir,
+            &keep,
+            &to_process,
+            &articles_by_path,
+            &hashes,
             &model_version,
             &processing_version,
         )?;
-        stats.processed += 1;
     }
 
     let chunk_rows = graph_store::list_chunks(&conn)?;
@@ -230,8 +258,15 @@ pub fn run_pipeline(
         &(&settings.relationships).into(),
         &processing_version,
     );
-    graph_store::replace_relationships(&conn, &built.records)?;
-    graph_store::replace_similarities(&conn, &similarity_rows, &model_version, &processing_version)?;
+    graph_store::with_transaction(&conn, |conn| {
+        for path in hashes.keys() {
+            graph_store::remove_stages(conn, path, &["5", "6", "7"])?;
+        }
+        graph_store::replace_relationships(conn, &built.records)?;
+        graph_store::replace_similarities(conn, &similarity_rows, &model_version, &processing_version)?;
+        graph_store::replace_pair_diagnostics(conn, &built.diagnostics)?;
+        Ok(())
+    })?;
     graph_store::rebuild_fts(&conn)?;
     graph_store::delete_unmentioned_candidates(&conn)?;
     stats.relationships = built.records.len();
@@ -467,19 +502,28 @@ fn normalize_dim(row: &[f32]) -> Vec<f32> {
     out
 }
 
-pub(crate) fn scan_articles(dir: &Path, exclude: &[String]) -> Vec<PathBuf> {
+pub(crate) fn scan_articles(dir: &Path, exclude: &[String]) -> Result<Vec<PathBuf>, String> {
     let mut files = Vec::new();
     let excluded: BTreeSet<&str> = exclude.iter().map(String::as_str).collect();
-    walk(dir, dir, &excluded, &mut files);
+    walk(dir, dir, &excluded, &mut files)?;
     files.sort();
-    files
+    Ok(files)
 }
 
-fn walk(root: &Path, dir: &Path, exclude: &BTreeSet<&str>, files: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
+fn walk(root: &Path, dir: &Path, exclude: &BTreeSet<&str>, files: &mut Vec<PathBuf>) -> Result<(), String> {
+    let entries = fs::read_dir(dir).map_err(|err| {
+        format!(
+            "failed to read articles directory '{}': {err}",
+            dir.display()
+        )
+    })?;
+    for entry in entries {
+        let entry = entry.map_err(|err| {
+            format!(
+                "failed to read entry under '{}': {err}",
+                dir.display()
+            )
+        })?;
         let path = entry.path();
         let name = entry.file_name();
         let name = name.to_string_lossy();
@@ -487,11 +531,58 @@ fn walk(root: &Path, dir: &Path, exclude: &BTreeSet<&str>, files: &mut Vec<PathB
             continue;
         }
         if path.is_dir() {
-            walk(root, &path, exclude, files);
+            walk(root, &path, exclude, files)?;
         } else if path.extension().and_then(|ext| ext.to_str()) == Some("md") {
             files.push(path);
         }
     }
+    Ok(())
+}
+
+fn refresh_stored_links(
+    conn: &rusqlite::Connection,
+    articles_dir: &Path,
+    keep: &[String],
+    skip: &[String],
+    articles_by_path: &BTreeMap<String, i64>,
+    hashes: &BTreeMap<String, String>,
+    model_version: &str,
+    processing_version: &str,
+) -> Result<(), String> {
+    let all_paths: Vec<String> = keep.to_vec();
+    for rel in keep {
+        if skip.iter().any(|path| path == rel) {
+            continue;
+        }
+        let Some(&article_id) = articles_by_path.get(rel) else {
+            continue;
+        };
+        let text = fs::read_to_string(articles_dir.join(rel))
+            .map_err(|err| format!("failed to read '{rel}': {err}"))?;
+        let parsed = parse::parse_article(rel, &text);
+        let links = parse::resolve_links(&parsed, &all_paths);
+        let rows: Vec<(String, String, String, String, Option<i64>, Option<String>)> = links
+            .into_iter()
+            .map(|link| {
+                let target_id = link
+                    .target_article_path
+                    .as_ref()
+                    .and_then(|path| articles_by_path.get(path).copied());
+                (
+                    link.link_type,
+                    link.target,
+                    link.label,
+                    link.source_heading_path,
+                    target_id,
+                    link.target_article_path,
+                )
+            })
+            .collect();
+        graph_store::replace_links(conn, article_id, &rows, processing_version)?;
+        graph_store::remove_stages(conn, rel, &["5", "6", "7"])?;
+        let _ = (hashes, model_version);
+    }
+    Ok(())
 }
 
 pub(crate) fn rel_path(root: &Path, path: &Path) -> String {
@@ -539,6 +630,32 @@ impl embed::TextEncoder for FixedEncoder {
 mod tests {
     use super::*;
     use crate::settings::load_settings;
+
+    #[test]
+    fn scan_articles_surfaces_unreadable_directories() {
+        let root = std::env::temp_dir().join(format!("kg-scan-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let blocked = root.join("blocked");
+        fs::create_dir(&blocked).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = fs::metadata(&blocked).unwrap().permissions();
+            perms.set_mode(0o000);
+            fs::set_permissions(&blocked, perms).unwrap();
+        }
+        let result = scan_articles(&root, &[]);
+        #[cfg(unix)]
+        {
+            assert!(result.is_err(), "{result:?}");
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = result;
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn a_small_article_is_stored_without_calling_minilm() {

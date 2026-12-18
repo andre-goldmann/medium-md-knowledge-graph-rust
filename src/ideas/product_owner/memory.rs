@@ -1,7 +1,10 @@
 //! The analyzed-idea memory: each analyzed Idea's name and its one current
 //! standing, which a person may edit by hand and the next pass trusts.
 
+use std::fs::{self, OpenOptions};
 use std::path::Path;
+use std::thread;
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
@@ -12,6 +15,8 @@ use crate::ideas::artifacts::{read_json, write_json};
 pub struct AnalyzedIdea {
     pub name: String,
     pub standing: String,
+    /// Directory name under `analyzed/`, stable across passes for this Idea.
+    pub artifact_dir: Option<String>,
 }
 
 pub fn load(output_dir: &Path) -> Vec<AnalyzedIdea> {
@@ -39,6 +44,11 @@ pub fn load(output_dir: &Path) -> Vec<AnalyzedIdea> {
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string(),
+            artifact_dir: map
+                .get("artifact_dir")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .map(str::to_string),
         });
     }
     entries
@@ -48,7 +58,13 @@ pub fn store(output_dir: &Path, ideas: &[AnalyzedIdea]) -> Result<(), String> {
     let payload = json!({
         "ideas": ideas
             .iter()
-            .map(|entry| json!({ "name": entry.name, "standing": entry.standing }))
+            .map(|entry| {
+                let mut map = json!({ "name": entry.name, "standing": entry.standing });
+                if let Some(ref dir) = entry.artifact_dir {
+                    map["artifact_dir"] = json!(dir);
+                }
+                map
+            })
             .collect::<Vec<_>>(),
     });
     write_json(&artifacts::analyzed_path(output_dir), &payload)
@@ -57,18 +73,63 @@ pub fn store(output_dir: &Path, ideas: &[AnalyzedIdea]) -> Result<(), String> {
 /// One analyzed Idea has one entry. A pass on an Idea whose name is already
 /// remembered replaces that pair's standing; a pass on a different Idea
 /// appends its own entry.
-pub fn upsert(ideas: &mut Vec<AnalyzedIdea>, name: &str, standing: &str) {
+pub fn upsert(
+    ideas: &mut Vec<AnalyzedIdea>,
+    name: &str,
+    standing: &str,
+    artifact_dir: Option<String>,
+) {
     if let Some(entry) = ideas
         .iter_mut()
         .find(|entry| super::names_match(&entry.name, name))
     {
         entry.standing = standing.to_string();
+        if artifact_dir.is_some() {
+            entry.artifact_dir = artifact_dir;
+        }
     } else {
         ideas.push(AnalyzedIdea {
             name: name.to_string(),
             standing: standing.to_string(),
+            artifact_dir,
         });
     }
+}
+
+/// Serializes product-owner passes that share one ideas output directory.
+pub fn with_output_lock<T>(
+    output_dir: &Path,
+    work: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    fs::create_dir_all(output_dir)
+        .map_err(|err| format!("failed to create '{}': {err}", output_dir.display()))?;
+    let lock_path = output_dir.join(".analyzed-ideas.lock");
+    let mut acquired = None;
+    for _ in 0..600 {
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&lock_path)
+        {
+            Ok(lock) => {
+                acquired = Some(lock);
+                break;
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                thread::sleep(Duration::from_millis(50));
+            }
+            Err(err) => {
+                return Err(format!("failed to lock analyzed-idea memory: {err}"));
+            }
+        }
+    }
+    let Some(lock) = acquired else {
+        return Err("the analyzed-idea memory is locked by another pass".to_string());
+    };
+    let result = work();
+    drop(lock);
+    let _ = fs::remove_file(&lock_path);
+    result
 }
 
 #[cfg(test)]
@@ -87,11 +148,11 @@ mod tests {
     fn entries_round_trip_and_upsert_keeps_one_standing_per_name() {
         let root = scratch("round");
         let mut ideas = Vec::new();
-        upsert(&mut ideas, "Shelf", "standing one");
-        upsert(&mut ideas, "Pair Tool", "standing two");
-        upsert(&mut ideas, "shelf", "standing three");
-        upsert(&mut ideas, "Überraschung", "standing four");
-        upsert(&mut ideas, "überraschung", "standing five");
+        upsert(&mut ideas, "Shelf", "standing one", Some("shelf".into()));
+        upsert(&mut ideas, "Pair Tool", "standing two", None);
+        upsert(&mut ideas, "shelf", "standing three", None);
+        upsert(&mut ideas, "Überraschung", "standing four", None);
+        upsert(&mut ideas, "überraschung", "standing five", None);
         assert_eq!(ideas.len(), 3);
         assert_eq!(ideas[0].name, "Shelf");
         assert_eq!(ideas[0].standing, "standing three");
@@ -128,10 +189,12 @@ mod tests {
                 AnalyzedIdea {
                     name: "Kept".into(),
                     standing: "kept standing".into(),
+                    artifact_dir: None,
                 },
                 AnalyzedIdea {
                     name: "Removed".into(),
                     standing: "gone".into(),
+                    artifact_dir: None,
                 },
             ],
         )

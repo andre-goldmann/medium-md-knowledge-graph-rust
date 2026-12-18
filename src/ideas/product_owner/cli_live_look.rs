@@ -9,7 +9,7 @@ use super::gh_api::{GhApi, GhCli, Repo};
 use super::live_look::{LiveLook, LiveLookOutcome, LookPart};
 use super::report::ReportIdea;
 use super::web_search::{WebFindings, WebSearch, GrokSearch};
-use super::domain_lookup::{DomainLookup, HostLookup};
+use super::domain_lookup::{DomainLookup, DomainProbeOutcome, HostLookup};
 use crate::settings::Settings;
 
 const NOT_CHECKED_NOTE: &str = "private own repositories were not checked";
@@ -138,7 +138,7 @@ pub fn public_projects_part(
 pub fn taken_names_part(
     idea_name: &str,
     repo_name_search: &Result<Vec<Repo>, String>,
-    domains: &Result<Vec<String>, String>,
+    domains: &Result<DomainProbeOutcome, String>,
     web: &Result<WebFindings, String>,
 ) -> LookPart {
     let wanted = artifacts::slug(idea_name);
@@ -164,18 +164,27 @@ pub fn taken_names_part(
         Err(reason) => failed_sub("GitHub repository names were not checked", reason),
     };
     let dns = match domains {
-        Ok(taken_domains) => SubResult {
-            found: taken_domains
-                .iter()
-                .map(|domain| format!("domain '{domain}' resolves"))
-                .collect(),
-            missed: if taken_domains.is_empty() {
+        Ok(outcome) => {
+            let note = if outcome.probe_notes.is_empty() {
+                None
+            } else {
+                Some(outcome.probe_notes.join("; "))
+            };
+            let missed = if outcome.taken.is_empty() && outcome.probe_notes.is_empty() {
                 vec![format!("domain '{wanted}' at any ending probed: not found")]
             } else {
                 Vec::new()
-            },
-            note: None,
-        },
+            };
+            SubResult {
+                found: outcome
+                    .taken
+                    .iter()
+                    .map(|domain| format!("domain '{domain}' resolves"))
+                    .collect(),
+                missed,
+                note,
+            }
+        }
         Err(reason) => failed_sub("domains were not checked", reason),
     };
     let on_the_web = match web {
@@ -508,7 +517,10 @@ mod tests {
             repo("acme/shelf-app", "public", ""),
             repo("acme/other", "public", ""),
         ]);
-        let domains = Ok(vec!["shelf.com".to_string()]);
+        let domains = Ok(DomainProbeOutcome {
+            taken: vec!["shelf.com".to_string()],
+            probe_notes: Vec::new(),
+        });
         let web = Ok(findings());
         let part = taken_names_part("Shelf", &search, &domains, &web);
         assert_eq!(
@@ -528,7 +540,10 @@ mod tests {
         let part = taken_names_part(
             "Microservice Impact Map",
             &search,
-            &Ok(Vec::new()),
+            &Ok(DomainProbeOutcome {
+                taken: Vec::new(),
+                probe_notes: Vec::new(),
+            }),
             &Ok(WebFindings::default()),
         );
         assert!(part.to_payload().to_string().contains("GitHub repository 'acme/microservice-impact-map'"));

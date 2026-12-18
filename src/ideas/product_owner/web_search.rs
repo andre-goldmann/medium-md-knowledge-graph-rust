@@ -179,10 +179,14 @@ pub fn parse_findings(text: &str) -> Result<WebFindings, String> {
     })
 }
 
+fn require_array<'a>(value: Option<&'a Value>, field: &str) -> Result<&'a Vec<Value>, String> {
+    value
+        .and_then(Value::as_array)
+        .ok_or_else(|| format!("the web search response field '{field}' must be an array"))
+}
+
 fn parse_projects(value: Option<&Value>) -> Result<Vec<WebProject>, String> {
-    let Some(items) = value.and_then(Value::as_array) else {
-        return Ok(Vec::new());
-    };
+    let items = require_array(value, "public_projects")?;
     let mut projects = Vec::new();
     for raw in items {
         let Some(map) = raw.as_object() else {
@@ -203,9 +207,7 @@ fn parse_projects(value: Option<&Value>) -> Result<Vec<WebProject>, String> {
 }
 
 fn parse_names(value: Option<&Value>) -> Result<Vec<WebName>, String> {
-    let Some(items) = value.and_then(Value::as_array) else {
-        return Ok(Vec::new());
-    };
+    let items = require_array(value, "product_name_in_use")?;
     let mut names = Vec::new();
     for raw in items {
         let Some(map) = raw.as_object() else {
@@ -224,9 +226,7 @@ fn parse_names(value: Option<&Value>) -> Result<Vec<WebName>, String> {
 }
 
 fn parse_premises(value: Option<&Value>) -> Result<Vec<WebPremise>, String> {
-    let Some(items) = value.and_then(Value::as_array) else {
-        return Ok(Vec::new());
-    };
+    let items = require_array(value, "covered_premises")?;
     let mut premises = Vec::new();
     for raw in items {
         let Some(map) = raw.as_object() else {
@@ -295,9 +295,14 @@ mod tests {
         .unwrap();
         assert_eq!(empty, WebFindings::default());
         assert!(parse_findings("no json").is_err());
+        assert!(parse_findings("{}").is_err());
+        assert!(parse_findings(
+            r#"{"public_projects":"x","product_name_in_use":[],"covered_premises":[]}"#
+        )
+        .is_err());
         // A find without a name is skipped, not fatal.
         let partial = parse_findings(
-            r#"{"public_projects":[{"url":"https://x"}],"product_name_in_use":[]}"#,
+            r#"{"public_projects":[{"url":"https://x"}],"product_name_in_use":[],"covered_premises":[]}"#,
         )
         .unwrap();
         assert!(partial.public_projects.is_empty());

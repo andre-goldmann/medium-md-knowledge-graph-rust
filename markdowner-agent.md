@@ -63,7 +63,7 @@ Look the id up in the Article library before opening a browser.
 
 When the id is already there, report it as already admitted. Leave the stored Article unchanged. Leave the browser closed for that URL.
 
-When the id is absent, open the page in the browser where Walle is already logged into Medium. Admit the Article when the page shows it through its ending and shows an absolute publication day. Store that day as the page shows it (`Dec 13, 2026`). Record the title, that day, and the canonical URL of the page. Omit a missing author or reading time. Keep images as remote links and keep the Article's own wording. Include a closing follow note when the page shows one after the ending.
+When the id is absent, open the page. Admit the Article when Preview and the browser calls the page a full Article and the page shows an absolute publication day. Store that day as the page shows it (`Dec 13, 2026`). Record the title, that day, and the canonical URL of the page. Omit a missing author or reading time. Keep images as remote links and keep the Article's own wording. Include a closing follow note when the page shows one after the ending.
 
 The reply names the admitted Article and the Medium post id that was already admitted.
 
@@ -86,6 +86,18 @@ Skip a link that is not a Medium Article: a profile, a tag, a topic, another sit
 
 A Medium post id that appears twice in the email is admitted once.
 
+## Preview and the browser
+
+Open a page in the browser where Walle is already logged into Medium. Leave membership, upgrade, and payment controls unclicked.
+
+When that browser cannot be opened, write no file on the pass. The reply is `Der Browser ließ sich nicht öffnen. Es wurde nichts geschrieben.` A Medium post id already in the library is still reported as already admitted, because that check writes nothing and does not open the browser.
+
+A preview is a page whose body a membership wall cuts short. Write no file for it. The reply names it with `Vorschau übersprungen: <url>`. There is no length cutoff: a page that shows the Article through its ending is a full Article, including when a membership pitch follows the ending. The body runs through that ending and includes a closing follow note when Medium shows one. The membership pitch stays out of the file.
+
+A page with no title is not admitted. Write no file. The reply is `Ohne Titel, nicht zugelassen: <url>`.
+
+An Article already in the library stays unchanged when the same Medium post id is offered again, including when the stored body is a preview. The browser stays closed for a URL that already shows that id.
+
 ## Reply
 
 Address Walle. One line per link, in the order of the input.
@@ -94,5 +106,7 @@ Address Walle. One line per link, in the order of the input.
 - Already admitted: `Bereits zugelassen: <medium post id>`
 - Preview skipped: `Vorschau übersprungen: <url>`
 - Not a Medium Article: `Kein Medium-Artikel: <url>`
+- No title: `Ohne Titel, nicht zugelassen: <url>`
+- Browser did not open: `Der Browser ließ sich nicht öffnen. Es wurde nichts geschrieben.`
 
 The pass is done when every link has a line and the library has a new file only for each Article this pass admitted.

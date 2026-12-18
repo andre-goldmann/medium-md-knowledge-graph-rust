@@ -86,12 +86,13 @@ impl GhApi for GhCli {
     }
 
     fn own_account_repositories(&self) -> Result<Vec<Repo>, String> {
+        let login = self.authenticated_login()?;
         let lines = self.api(
             true,
-            "user/repos?per_page=100",
+            "user/repos?per_page=100&affiliation=owner",
             r#".[] | [.full_name, .visibility, (.description // "")] | @tsv"#,
         )?;
-        Ok(parse_repos(&lines))
+        Ok(repos_owned_by(&parse_repos(&lines), &login))
     }
 
     fn owner_repositories(&self, owner: &str) -> Result<Vec<Repo>, String> {
@@ -100,7 +101,7 @@ impl GhApi for GhCli {
             &format!("users/{owner}/repos?per_page=100"),
             r#".[] | [.full_name, .visibility, (.description // "")] | @tsv"#,
         )?;
-        Ok(parse_repos(&lines))
+        Ok(repos_owned_by(&parse_repos(&lines), owner))
     }
 
     fn search_repositories(&self, query: &str) -> Result<Vec<Repo>, String> {
@@ -156,6 +157,16 @@ fn encode_query(value: &str) -> String {
         }
     }
     encoded
+}
+
+/// Keeps only repositories whose `full_name` is `owner/name`.
+fn repos_owned_by(repos: &[Repo], owner: &str) -> Vec<Repo> {
+    let prefix = format!("{owner}/");
+    repos
+        .iter()
+        .filter(|repo| repo.full_name.starts_with(&prefix))
+        .cloned()
+        .collect()
 }
 
 fn parse_repos(output: &str) -> Vec<Repo> {
@@ -222,6 +233,17 @@ mod tests {
             description: String::new(),
         };
         assert_eq!(repo.short_name(), "microservice-impact-map");
+    }
+
+    #[test]
+    fn repos_owned_by_drops_collaborator_and_org_member_names() {
+        let repos = parse_repos(
+            "alice/owned\tprivate\t\norg/other\tprivate\tcollab\nalice/second\tpublic\t\n",
+        );
+        let owned = repos_owned_by(&repos, "alice");
+        assert_eq!(owned.len(), 2);
+        assert!(owned.iter().all(|r| r.full_name.starts_with("alice/")));
+        assert!(!owned.iter().any(|r| r.full_name == "org/other"));
     }
 
     #[test]

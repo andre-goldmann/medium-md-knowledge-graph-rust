@@ -1,8 +1,34 @@
 # Medium reading
 
-An offline reading of Medium articles saved as Markdown: a graph of articles and the concepts they share, and product ideas grounded in that graph. The product owner's standing may also use a live look.
+An offline reading of Medium articles saved as Markdown: a graph of articles and the concepts they share, and product ideas grounded in that graph. Markdowner admits new Articles into the Article library this reading copies from. The product owner's standing may also use a live look.
 
 ## Language
+
+### The library
+
+**Markdowner**:
+The role that admits a new Article into the Article library. A session carries the role out.
+_Avoid_: Agent, product owner
+
+**Article library**:
+The Articles Markdowner has admitted. This reading uses a copy of an Article and does not change it.
+_Avoid_: corpus, vault, articles folder
+
+**Medium post id**:
+The 12-character identity of an Article. Markdowner admits an Article only when the Article library has none with that id.
+_Avoid_: slug, filename, URL
+
+**Preview**:
+A Medium page whose body a membership wall cuts short. Markdowner does not admit it.
+_Avoid_: excerpt, teaser, truncated article
+
+**Arrival email**:
+The digest an Article arrived in. It has a subject and may have a calendar day, and a relative publication date is counted back from that day only when the day is present.
+_Avoid_: Quelle, source, link list
+
+**Link list**:
+A named list of Article URLs. An Article admitted from one has no arrival email. A publication day the page shows is stored as an absolute day.
+_Avoid_: digest, arrival email
 
 ### The graph
 

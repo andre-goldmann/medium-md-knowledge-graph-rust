@@ -63,13 +63,13 @@ Look the id up in the Article library before opening a browser.
 
 When the id is already there, report it as already admitted. Leave the stored Article unchanged. Leave the browser closed for that URL.
 
-When the id is absent, open the page. Admit the Article when Preview and the browser calls the page a full Article and the page shows an absolute publication day. Store that day as the page shows it (`Dec 13, 2026`). Record the title, that day, and the canonical URL of the page. Omit a missing author or reading time. Keep images as remote links and keep the Article's own wording. Include a closing follow note when the page shows one after the ending.
+When the id is absent, open the page. Admit the Article when Preview and the browser calls the page a full Article. Store an absolute publication day as the page shows it (`Dec 13, 2026`). Record the title, that day, and the canonical URL of the page. Omit a missing author or reading time. Keep images as remote links and keep the Article's own wording. Include a closing follow note when the page shows one after the ending. A paste of only that URL is a link list: Link list supplies the source line and the publication day.
 
 The reply names the admitted Article and the Medium post id that was already admitted.
 
 ## Arrival email
 
-A paste with a subject is an arrival email. The subject is the value of a `Subject:` or `Betreff:` line when that line is present. Otherwise it is the first non-URL line that is not only a date. A calendar day is present when the paste contains a day written `D Mon YYYY`. A paste that is only URLs, and a paste in which Walle names a link list, are link lists.
+Decide Link list first. A paste that remains, and that has a subject, is an arrival email. The subject is the value of a `Subject:` or `Betreff:` line when that line is present. Otherwise it is the first non-URL line that is not only a date. A calendar day is present when the paste contains a day written `D Mon YYYY`. A paste that is only URLs, and a paste in which Walle names a link list, are link lists.
 
 Admit each new Article in the paste in this one pass. Write the same source line on every Article this email admits:
 
@@ -97,6 +97,24 @@ A preview is a page whose body a membership wall cuts short. Write no file for i
 A page with no title is not admitted. Write no file. The reply is `Ohne Titel, nicht zugelassen: <url>`.
 
 An Article already in the library stays unchanged when the same Medium post id is offered again, including when the stored body is a preview. The browser stays closed for a URL that already shows that id.
+
+## Link list
+
+Decide a link list before an arrival email. The input is a link list in three cases:
+
+- Walle hands a file of URLs. The list name is the file's name, such as `medium_links.txt`. Each URL in the file is a link. A blank line is not a link.
+- Walle pastes URLs and gives a name in the same message. The paste has no `Subject:` or `Betreff:` line and no day written `D Mon YYYY`. The name is the text after `Liste:`, `Linkliste:`, or `link list:` when that label is present. Otherwise the name is the paste's non-URL text.
+- Walle pastes only URLs and gives no name. The list name is the calendar day of the pass, written `YYYY-MM-DD`.
+
+Each admitted Article records `**Quelle:**` and that list name. It has no `**Quelle (E-Mail):**` line. The pass invents no arrival email.
+
+A publication day the page shows is stored as the page shows it. `N day ago` and `N days ago` are counted back once from the calendar day of the pass and stored as an absolute day in the library's form. The pass day 18 December 2026 and `3 days ago` is `Dec 15, 2026`. Count calendar days across month ends: 1 March 2026 and `1 day ago` is `Feb 28, 2026`.
+
+A full Article whose page shows no publication day is still admitted. Omit `**Veröffentlicht:**`. Omit a missing author or reading time.
+
+A URL that already shows its Medium post id is checked against the Article library before the browser opens. An Article already admitted stays unchanged. Preview and the browser apply to each page this list opens.
+
+The reply reports each link as admitted or already admitted, and uses the other reply lines when a link is a preview, not an Article, or has no title.
 
 ## Reply
 

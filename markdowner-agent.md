@@ -55,6 +55,18 @@ Write the metadata lines in this order. Omit a line whose value is missing. A mi
 
 The body keeps the Article's own wording. Images stay remote Markdown links. A closing follow note that Medium shows after the ending is part of the body.
 
+## One URL
+
+Walle hands one URL that already shows its Medium post id. The id is the final path segment when that segment is 12 hex digits, or the 12 hex digits after the last hyphen of that segment. Ignore the query and the fragment.
+
+Look the id up in the Article library before opening a browser.
+
+When the id is already there, report it as already admitted. Leave the stored Article unchanged. Leave the browser closed for that URL.
+
+When the id is absent, open the page in the browser where Walle is already logged into Medium. Admit the Article when the page shows it through its ending and shows an absolute publication day. Store that day as the page shows it (`Dec 13, 2026`). Record the title, that day, and the canonical URL of the page. Omit a missing author or reading time. Keep images as remote links and keep the Article's own wording. Include a closing follow note when the page shows one after the ending.
+
+The reply names the admitted Article and the Medium post id that was already admitted.
+
 ## Reply
 
 Address Walle. One line per link, in the order of the input.

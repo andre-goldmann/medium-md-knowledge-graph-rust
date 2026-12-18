@@ -129,7 +129,7 @@ pub fn with_savepoint(
             .execute_batch(&format!("RELEASE {name}"))
             .map_err(|err| err.to_string()),
         Err(err) => {
-            let _ = conn.execute_batch(&format!("ROLLBACK TO {name}"));
+            let _ = conn.execute_batch(&format!("ROLLBACK TO {name}; RELEASE {name}"));
             Err(err)
         }
     }

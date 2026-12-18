@@ -189,9 +189,9 @@ fn parse_projects(value: Option<&Value>) -> Result<Vec<WebProject>, String> {
     let items = require_array(value, "public_projects")?;
     let mut projects = Vec::new();
     for raw in items {
-        let Some(map) = raw.as_object() else {
-            continue;
-        };
+        let map = raw
+            .as_object()
+            .ok_or_else(|| "the web search response public_projects entries must be objects")?;
         let name = text_field(map, "name");
         let url = text_field(map, "url");
         if name.is_empty() {
@@ -210,9 +210,9 @@ fn parse_names(value: Option<&Value>) -> Result<Vec<WebName>, String> {
     let items = require_array(value, "product_name_in_use")?;
     let mut names = Vec::new();
     for raw in items {
-        let Some(map) = raw.as_object() else {
-            continue;
-        };
+        let map = raw.as_object().ok_or_else(|| {
+            "the web search response product_name_in_use entries must be objects"
+        })?;
         let name = text_field(map, "name");
         if name.is_empty() {
             continue;
@@ -229,9 +229,9 @@ fn parse_premises(value: Option<&Value>) -> Result<Vec<WebPremise>, String> {
     let items = require_array(value, "covered_premises")?;
     let mut premises = Vec::new();
     for raw in items {
-        let Some(map) = raw.as_object() else {
-            continue;
-        };
+        let map = raw
+            .as_object()
+            .ok_or_else(|| "the web search response covered_premises entries must be objects")?;
         let premise = text_field(map, "premise");
         if premise.is_empty() {
             continue;
@@ -301,11 +301,10 @@ mod tests {
         )
         .is_err());
         // A find without a name is skipped, not fatal.
-        let partial = parse_findings(
-            r#"{"public_projects":[{"url":"https://x"}],"product_name_in_use":[],"covered_premises":[]}"#,
+        assert!(parse_findings(
+            r#"{"public_projects":["x"],"product_name_in_use":[],"covered_premises":[]}"#,
         )
-        .unwrap();
-        assert!(partial.public_projects.is_empty());
+        .is_err());
     }
 
     #[test]

@@ -67,10 +67,19 @@ pub fn run_pipeline(
     };
     let conn = graph_store::connect(&settings.paths.database_path)?;
     let mut concept_ids = BTreeMap::new();
-    for spec in &vocabulary {
-        let id = graph_store::upsert_concept(&conn, &spec.name, &spec.category, "approved", &spec.aliases)?;
-        concept_ids.insert(spec.name.clone(), id);
-    }
+    graph_store::with_transaction(&conn, |conn| {
+        for spec in &vocabulary {
+            let id = graph_store::upsert_concept(
+                conn,
+                &spec.name,
+                &spec.category,
+                "approved",
+                &spec.aliases,
+            )?;
+            concept_ids.insert(spec.name.clone(), id);
+        }
+        Ok(())
+    })?;
     let model_version = settings.embeddings.model_name.clone();
     let processing_version = settings.pipeline.processing_version.clone();
     let mut to_process = Vec::new();
@@ -204,8 +213,6 @@ pub fn run_pipeline(
             &keep,
             &to_process,
             &articles_by_path,
-            &hashes,
-            &model_version,
             &processing_version,
         )?;
     }
@@ -545,8 +552,6 @@ fn refresh_stored_links(
     keep: &[String],
     skip: &[String],
     articles_by_path: &BTreeMap<String, i64>,
-    hashes: &BTreeMap<String, String>,
-    model_version: &str,
     processing_version: &str,
 ) -> Result<(), String> {
     let all_paths: Vec<String> = keep.to_vec();
@@ -580,7 +585,6 @@ fn refresh_stored_links(
             .collect();
         graph_store::replace_links(conn, article_id, &rows, processing_version)?;
         graph_store::remove_stages(conn, rel, &["5", "6", "7"])?;
-        let _ = (hashes, model_version);
     }
     Ok(())
 }

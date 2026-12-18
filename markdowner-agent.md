@@ -10,15 +10,21 @@ The Article library is `C:\Users\andre\workspace\medium`. From WSL that director
 
 An Article is one top-level Markdown file in that directory. Its Medium post id is the 12 hex characters before `.md` in the file name. Compare ids in lowercase.
 
-A pass only adds a file whose Medium post id is absent. An id that is already there stays as stored, including when the stored body is a preview. The pass deletes nothing.
+A pass only adds an Article whose Medium post id is absent. An id that is already there stays as stored, including when the stored body is a preview. The pass deletes nothing.
 
 The pass stops at the Article library. It does not copy an Article into this reading.
 
-YouTube lists, transcripts, faithfulness files, connection-validity pairs, and the vault stay as they are.
+YouTube lists, transcripts, faithfulness files, connection-validity pairs, and the Obsidian vault stay as they are.
 
 ## One pass
 
 Walle hands one input: one Article URL, a pasted arrival email, or a link list. The pass admits every new Article in that input. A Medium post id that appears twice is admitted once.
+
+A URL that already shows its Medium post id is checked against the Article library before the browser opens. The id is the final path segment when that segment is 12 hex digits, or the 12 hex digits after the last hyphen of that segment. Ignore the query and the fragment. An id already in the library, or already admitted in this pass, is reported as already admitted. The stored Article stays unchanged. The browser stays closed for that URL.
+
+A tracking URL shows no Medium post id and hides the page it reaches: a redirect, a Medium `/r/` link, or an email click wrapper. Open it, read the Medium post id from the page it reaches, and record that page's canonical URL. Then admit the Article, or report the id as already admitted.
+
+A link that is not a Medium Article is skipped: a profile, a tag, a topic, another site, or a tracking URL whose page is not an Article. Write no Article for it. The reply line is `Kein Medium-Artikel: <url>`.
 
 The reply reports every link, in the form under Reply.
 
@@ -49,40 +55,32 @@ Write the metadata lines in this order. Omit a line whose value is missing. A mi
 - `**Original-URL:**` the canonical URL of the page the link reached
 - `**Lesezeit:**` the reading time the page shows, in the page's own words (`7 min read`)
 - `**Medium-Post-ID:**` the lowercase Medium post id
-- one source line, `**Quelle (E-Mail):**` or `**Quelle:**`, under the rule for this input
+- one provenance line, `**Quelle (E-Mail):**` for an arrival email or `**Quelle:**` for a link list
 
-`Original-URL` and `Medium-Post-ID` are always present on an admitted Article. An arrival email and a link list each write their own source line. An admitted Article has one of those lines.
+`Original-URL` and `Medium-Post-ID` are always present on an admitted Article. An admitted Article has one provenance line. The label is the one the Article library already writes; the words name that line, not a second concept.
 
 The body keeps the Article's own wording. Images stay remote Markdown links. A closing follow note that Medium shows after the ending is part of the body.
 
 ## One URL
 
-Walle hands one URL that already shows its Medium post id. The id is the final path segment when that segment is 12 hex digits, or the 12 hex digits after the last hyphen of that segment. Ignore the query and the fragment.
+Walle hands one URL that already shows its Medium post id. Read that id and apply the library check as One pass describes.
 
-Look the id up in the Article library before opening a browser.
-
-When the id is already there, report it as already admitted. Leave the stored Article unchanged. Leave the browser closed for that URL.
-
-When the id is absent, open the page. Admit the Article when Preview and the browser calls the page a full Article. Store an absolute publication day as the page shows it (`Dec 13, 2026`). Record the title, that day, and the canonical URL of the page. Omit a missing author or reading time. Keep images as remote links and keep the Article's own wording. Include a closing follow note when the page shows one after the ending. A paste of only that URL is a link list: Link list supplies the source line and the publication day.
+When the id is absent, open the page. Admit the Article when Preview and the browser calls the page a full Article. Record the title and the canonical URL of the page. Omit a missing author or reading time. Keep images as remote links and keep the Article's own wording. Include a closing follow note when the page shows one after the ending. Store an absolute publication day as the page shows it (`Dec 13, 2026`). A paste of only that URL is a link list, so the publication day and the provenance line come from Link list.
 
 The reply names the admitted Article and the Medium post id that was already admitted.
 
 ## Arrival email
 
-Decide Link list first. A paste that remains, and that has a subject, is an arrival email. The subject is the value of a `Subject:` or `Betreff:` line when that line is present. Otherwise it is the first non-URL line that is not only a date. A calendar day is present when the paste contains a day written `D Mon YYYY`. A paste that is only URLs, and a paste in which Walle names a link list, are link lists.
+Decide Link list first. A paste that remains, and that has a subject, is an arrival email. The subject is the value of a `Subject:` or `Betreff:` line when that line is present. Otherwise it is the first non-URL line that is not only a date, including a digest title with no `Subject:` line. A calendar day is present when the paste contains a day written `D Mon YYYY`.
 
-Admit each new Article in the paste in this one pass. Write the same source line on every Article this email admits:
+Admit each new Article in the paste in this one pass. Write the same provenance line on every Article this email admits:
 
 - When the paste includes a calendar day, `**Quelle (E-Mail):**` is the subject, a space, and that day in parentheses, keeping a weekday and a time the paste already has. `Digest title (Fri, 18 Dec 2026 06:20:00 +0000 (UTC))` matches the library. A subject that already ends with that parenthesis is the whole value.
 - When the paste has a subject and no calendar day, `**Quelle (E-Mail):**` is the subject alone. The pass invents no calendar day.
 
 Leave `N day ago` and `N days ago` as printed in `**Veröffentlicht:**`, whether or not the paste has a calendar day. With no email day, that printed relative day is no publication date. Store an absolute day the page shows as the page shows it. Omit `**Veröffentlicht:**` when the page shows no publication day.
 
-A URL that already shows its Medium post id is checked against the library before the browser opens. An id already in the library, or already admitted earlier in this pass, is reported as already admitted and the stored file stays unchanged.
-
-A tracking URL shows no Medium post id and hides the page it reaches (a redirect, a Medium `/r/` link, or an email click wrapper). Open it, read the Medium post id from the page it reaches, and record that page's canonical URL. Then admit the Article or report the id as already admitted.
-
-Skip a link that is not a Medium Article: a profile, a tag, a topic, another site, or a tracking URL whose page is not an Article. Write no file for it. The reply line is `Kein Medium-Artikel: <url>`.
+The library check, a tracking URL, and a link that is not a Medium Article follow One pass.
 
 A Medium post id that appears twice in the email is admitted once.
 
@@ -90,11 +88,11 @@ A Medium post id that appears twice in the email is admitted once.
 
 Open a page in the browser where Walle is already logged into Medium. Leave membership, upgrade, and payment controls unclicked.
 
-When that browser cannot be opened, write no file on the pass. The reply is `Der Browser ließ sich nicht öffnen. Es wurde nichts geschrieben.` A Medium post id already in the library is still reported as already admitted, because that check writes nothing and does not open the browser.
+When that browser cannot be opened, write no Article on the pass. The reply is `Der Browser ließ sich nicht öffnen. Es wurde nichts geschrieben.` A Medium post id already in the library is still reported as already admitted, because that check writes nothing and does not open the browser.
 
-A preview is a page whose body a membership wall cuts short. Write no file for it. The reply names it with `Vorschau übersprungen: <url>`. There is no length cutoff: a page that shows the Article through its ending is a full Article, including when a membership pitch follows the ending. The body runs through that ending and includes a closing follow note when Medium shows one. The membership pitch stays out of the file.
+A preview is a page whose body a membership wall cuts short. Write no Article for it. The reply names it with `Vorschau übersprungen: <url>`. There is no length cutoff: a page that shows the Article through its ending is a full Article, including when a membership pitch follows the ending. The body runs through that ending and includes a closing follow note when Medium shows one. The membership pitch stays out of the Article.
 
-A page with no title is not admitted. Write no file. The reply is `Ohne Titel, nicht zugelassen: <url>`.
+A page with no title is not admitted. Write no Article. The reply is `Ohne Titel, nicht zugelassen: <url>`.
 
 An Article already in the library stays unchanged when the same Medium post id is offered again, including when the stored body is a preview. The browser stays closed for a URL that already shows that id.
 
@@ -103,16 +101,16 @@ An Article already in the library stays unchanged when the same Medium post id i
 Decide a link list before an arrival email. The input is a link list in three cases:
 
 - Walle hands a file of URLs. The list name is the file's name, such as `medium_links.txt`. Each URL in the file is a link. A blank line is not a link.
-- Walle pastes URLs and gives a name in the same message. The paste has no `Subject:` or `Betreff:` line and no day written `D Mon YYYY`. The name is the text after `Liste:`, `Linkliste:`, or `link list:` when that label is present. Otherwise the name is the paste's non-URL text.
+- Walle pastes URLs and names the list in the same message with `Liste:`, `Linkliste:`, or `link list:`. The list name is the text after that label. A named list stays a link list when the message also contains a day.
 - Walle pastes only URLs and gives no name. The list name is the calendar day of the pass, written `YYYY-MM-DD`.
 
-Each admitted Article records `**Quelle:**` and that list name. It has no `**Quelle (E-Mail):**` line. The pass invents no arrival email.
+A non-URL line that is not one of those labels is a subject, so the paste is an arrival email. Each admitted Article from a link list records `**Quelle:**` and that list name. It has no `**Quelle (E-Mail):**` line. The pass invents no arrival email.
 
 A publication day the page shows is stored as the page shows it. `N day ago` and `N days ago` are counted back once from the calendar day of the pass and stored as an absolute day in the library's form. The pass day 18 December 2026 and `3 days ago` is `Dec 15, 2026`. Count calendar days across month ends: 1 March 2026 and `1 day ago` is `Feb 28, 2026`.
 
 A full Article whose page shows no publication day is still admitted. Omit `**Veröffentlicht:**`. Omit a missing author or reading time.
 
-A URL that already shows its Medium post id is checked against the Article library before the browser opens. An Article already admitted stays unchanged. Preview and the browser apply to each page this list opens.
+The library check, a tracking URL, and a link that is not a Medium Article follow One pass. An Article already admitted stays unchanged. Preview and the browser apply to each page this list opens.
 
 The reply reports each link as admitted or already admitted, and uses the other reply lines when a link is a preview, not an Article, or has no title.
 
@@ -127,4 +125,4 @@ Address Walle. One line per link, in the order of the input.
 - No title: `Ohne Titel, nicht zugelassen: <url>`
 - Browser did not open: `Der Browser ließ sich nicht öffnen. Es wurde nichts geschrieben.`
 
-The pass is done when every link has a line and the library has a new file only for each Article this pass admitted.
+The pass is done when every link has a line and the library holds a new Article only for each Article this pass admitted.

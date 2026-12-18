@@ -72,7 +72,7 @@ pub fn own_repositories_part(owner: &str, gh: &dyn GhApi) -> LookPart {
                 .map(|repo| format!("{} ({})", repo.full_name, repo.visibility))
                 .collect();
             let notes = if own_account {
-                Vec::new()
+                private_checked_notes(&repos, gh)
             } else {
                 vec![NOT_CHECKED_NOTE.to_string()]
             };
@@ -82,6 +82,24 @@ pub fn own_repositories_part(owner: &str, gh: &dyn GhApi) -> LookPart {
                 notes,
             }
         }
+    }
+}
+
+/// The own account's private repositories were checked when the list shows
+/// one, or when the token's reported scopes include `repo`. A token that
+/// reports scopes without `repo` cannot see private repositories.
+fn private_checked_notes(repos: &[Repo], gh: &dyn GhApi) -> Vec<String> {
+    if repos
+        .iter()
+        .any(|repo| repo.visibility.eq_ignore_ascii_case("private"))
+    {
+        return Vec::new();
+    }
+    match gh.token_scopes() {
+        Some(scopes) if !scopes.split(',').any(|scope| scope.trim() == "repo") => {
+            vec![NOT_CHECKED_NOTE.to_string()]
+        }
+        _ => Vec::new(),
     }
 }
 
@@ -152,7 +170,7 @@ pub fn taken_names_part(
                 .map(|domain| format!("domain '{domain}' resolves"))
                 .collect(),
             missed: if taken_domains.is_empty() {
-                vec![format!("domain '{wanted}' at any ending: not found")]
+                vec![format!("domain '{wanted}' at any ending probed: not found")]
             } else {
                 Vec::new()
             },
@@ -263,6 +281,7 @@ mod tests {
         own: Result<Vec<Repo>, String>,
         other: Result<Vec<Repo>, String>,
         search: Result<Vec<Repo>, String>,
+        scopes: Option<String>,
         own_calls: Cell<usize>,
         other_calls: Cell<usize>,
     }
@@ -273,12 +292,14 @@ mod tests {
             own: Result<Vec<Repo>, String>,
             other: Result<Vec<Repo>, String>,
             search: Result<Vec<Repo>, String>,
+            scopes: Option<&str>,
         ) -> Self {
             Self {
                 login: login.map(|login| login.to_string()),
                 own,
                 other,
                 search,
+                scopes: scopes.map(str::to_string),
                 own_calls: Cell::new(0),
                 other_calls: Cell::new(0),
             }
@@ -303,6 +324,10 @@ mod tests {
 
         fn search_repositories(&self, _query: &str) -> Result<Vec<Repo>, String> {
             self.search.clone()
+        }
+
+        fn token_scopes(&self) -> Option<String> {
+            self.scopes.clone()
         }
     }
 
@@ -343,6 +368,7 @@ mod tests {
             ]),
             Ok(vec![repo("other/none", "public", "")]),
             Ok(Vec::new()),
+            Some("gist, repo"),
         );
         let part = own_repositories_part("andre-goldmann", &gh);
         assert_eq!(
@@ -367,6 +393,7 @@ mod tests {
             Ok(vec![repo("andre-goldmann/knowledge", "private", "")]),
             Ok(vec![repo("octocat/hello-world", "public", "")]),
             Ok(Vec::new()),
+            Some("gist, repo"),
         );
         let part = own_repositories_part("octocat", &gh);
         assert_eq!(
@@ -379,6 +406,64 @@ mod tests {
         );
         assert_eq!(gh.own_calls.get(), 0);
         assert_eq!(gh.other_calls.get(), 1);
+    }
+
+    #[test]
+    fn an_own_account_without_private_visibility_is_noted_as_not_checked() {
+        // No private repository in the list and a token without the repo
+        // scope: private own repositories were not checked.
+        let gh = FakeGh::new(
+            Ok("andre-goldmann"),
+            Ok(vec![repo("andre-goldmann/analog", "public", "")]),
+            Ok(Vec::new()),
+            Ok(Vec::new()),
+            Some("gist, read:org"),
+        );
+        let part = own_repositories_part("andre-goldmann", &gh);
+        let payload = part.to_payload().to_string();
+        assert!(payload.contains("private own repositories were not checked"));
+
+        // The repo scope in the scopes means private ones were checked.
+        let gh = FakeGh::new(
+            Ok("andre-goldmann"),
+            Ok(vec![repo("andre-goldmann/analog", "public", "")]),
+            Ok(Vec::new()),
+            Ok(Vec::new()),
+            Some("gist, repo"),
+        );
+        let part = own_repositories_part("andre-goldmann", &gh);
+        assert!(!part
+            .to_payload()
+            .to_string()
+            .contains("private own repositories were not checked"));
+
+        // Unreported scopes leave the list as the evidence.
+        let gh = FakeGh::new(
+            Ok("andre-goldmann"),
+            Ok(vec![repo("andre-goldmann/analog", "public", "")]),
+            Ok(Vec::new()),
+            Ok(Vec::new()),
+            None,
+        );
+        let part = own_repositories_part("andre-goldmann", &gh);
+        assert!(!part
+            .to_payload()
+            .to_string()
+            .contains("private own repositories were not checked"));
+
+        // A private repository in the list was seen, whatever the scopes say.
+        let gh = FakeGh::new(
+            Ok("andre-goldmann"),
+            Ok(vec![repo("andre-goldmann/knowledge", "private", "")]),
+            Ok(Vec::new()),
+            Ok(Vec::new()),
+            Some("gist"),
+        );
+        let part = own_repositories_part("andre-goldmann", &gh);
+        assert!(!part
+            .to_payload()
+            .to_string()
+            .contains("private own repositories were not checked"));
     }
 
     #[test]
@@ -447,7 +532,7 @@ mod tests {
             &Ok(WebFindings::default()),
         );
         assert!(part.to_payload().to_string().contains("GitHub repository 'acme/microservice-impact-map'"));
-        assert!(part.to_payload().to_string().contains("domain 'microservice-impact-map' at any ending: not found"));
+        assert!(part.to_payload().to_string().contains("domain 'microservice-impact-map' at any ending probed: not found"));
         assert!(part.to_payload().to_string().contains("product name 'Microservice Impact Map': not found"));
     }
 

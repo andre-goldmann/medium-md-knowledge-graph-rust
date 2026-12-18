@@ -20,7 +20,6 @@ mod gh_api;
 mod live_look;
 mod memory;
 mod model;
-mod process;
 mod prompts;
 mod report;
 mod web_search;
@@ -70,7 +69,7 @@ pub fn run_pass(
     let parsed_response = model::parse_response(&response).map_err(|err| {
         format!("The Agent's response could not be used: {err}. Nothing was written.")
     })?;
-    let dir = artifacts::pair_dir(&output_dir, &idea.name);
+    let dir = pair_dir_for(&output_dir, &idea.name, &analyzed);
     fs::create_dir_all(&dir)
         .map_err(|err| format!("failed to create '{}': {err}", dir.display()))?;
     fs::write(
@@ -95,7 +94,12 @@ pub fn run_pass(
     if failed.is_empty() {
         println!("Live look: every part succeeded.");
     } else {
-        println!("Live look not succeeded: {}.", failed.join(", "));
+        let named = failed
+            .iter()
+            .map(|name| live_look::label(name))
+            .collect::<Vec<_>>()
+            .join(", ");
+        println!("Live look not succeeded: {named}.");
     }
     println!(
         "Wrote the project description and the backlog for '{}' ({}); the Agent {} was asked once.",
@@ -113,6 +117,31 @@ pub fn run_pass(
         artifacts::analyzed_path(&output_dir).display()
     );
     Ok(0)
+}
+
+/// One pair directory per Idea. Two different remembered Ideas whose names
+/// slug to the same directory get a stable suffix, so a pass on one never
+/// replaces the other's pair.
+fn pair_dir_for(
+    output_dir: &Path,
+    idea_name: &str,
+    analyzed: &[memory::AnalyzedIdea],
+) -> std::path::PathBuf {
+    let base = artifacts::pair_dir(output_dir, idea_name);
+    let collides = analyzed.iter().any(|entry| {
+        !names_match(&entry.name, idea_name)
+            && artifacts::pair_dir(output_dir, &entry.name) == base
+    });
+    if !collides {
+        return base;
+    }
+    use sha2::Digest;
+    let digest = sha2::Sha256::digest(idea_name.to_lowercase().as_bytes());
+    let suffix: String = digest.iter().take(3).map(|byte| format!("{byte:02x}")).collect();
+    base.with_file_name(format!(
+        "{}-{suffix}",
+        base.file_name().unwrap_or_default().to_string_lossy()
+    ))
 }
 
 fn resolve_owner(owner: &str) -> String {
@@ -574,6 +603,54 @@ mod tests {
     }
 
     #[test]
+    fn two_ideas_whose_names_slug_alike_keep_separate_pairs() {
+        let root = scratch("slug-clash");
+        let settings = settings_for(&root);
+        let output = &settings.ideas.output_dir;
+        write_report(
+            output,
+            &[fixture_idea("Shelf", &["a.md"]), fixture_idea("Shelf:", &["a.md"])],
+            &[],
+        );
+        let mut client = fresh_client(RESPONSE);
+        let mut look = fresh_look();
+        run(&settings, "grok", "Shelf", "", &mut client, &mut look).unwrap();
+        let mut client = fresh_client(RESPONSE_TWO);
+        let mut look = fresh_look();
+        run(&settings, "grok", "Shelf:", "", &mut client, &mut look).unwrap();
+        // The first Idea keeps its pair; the second gets its own directory.
+        let base = artifacts::pair_dir(output, "Shelf");
+        let shelf_description =
+            fs::read_to_string(artifacts::description_path(&base)).unwrap();
+        assert!(shelf_description.contains("# Projektbeschreibung: Shelf\n"));
+        let entries = fs::read_dir(base.parent().unwrap()).unwrap();
+        let mut dirs: Vec<_> = entries
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        dirs.sort();
+        assert_eq!(dirs.len(), 2);
+        assert!(dirs[0].starts_with("shelf"));
+        assert!(dirs[1].starts_with("shelf"));
+        assert_ne!(dirs[0], dirs[1]);
+        let second = base.parent().unwrap().join(&dirs.iter().find(|d| **d != "shelf").cloned().unwrap());
+        let second_description =
+            fs::read_to_string(artifacts::description_path(&second)).unwrap();
+        assert!(second_description.contains("# Projektbeschreibung: Shelf — zweite Fassung"));
+        // A second pass on the suffixed Idea replaces the same pair again.
+        let mut client = fresh_client(RESPONSE_TWO);
+        let mut look = fresh_look();
+        run(&settings, "grok", "Shelf:", "", &mut client, &mut look).unwrap();
+        let memory = memory::load(output);
+        assert_eq!(memory.len(), 2);
+        assert!(memory.iter().any(|entry| entry.name == "Shelf"));
+        assert!(memory.iter().any(|entry| entry.name == "Shelf:"));
+        let dirs_after = fs::read_dir(base.parent().unwrap()).unwrap().count();
+        assert_eq!(dirs_after, 2); // both pair directories, and no third
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_second_pass_on_the_same_idea_replaces_the_pair_and_updates_its_one_standing() {
         let root = scratch("second");
         let settings = settings_for(&root);
@@ -749,7 +826,7 @@ mod tests {
             not_found: vec![
                 "GitHub repository name 'Pair Tool': not found".to_string(),
                 "product name 'Pair Tool': not found".to_string(),
-                "domain 'pair-tool' at any ending: not found".to_string(),
+                "domain 'pair-tool' at any ending probed: not found".to_string(),
             ],
             notes: Vec::new(),
         };
@@ -764,7 +841,7 @@ mod tests {
         let user = &client.user;
         assert!(user.contains("GitHub repository name 'Pair Tool': not found"));
         assert!(user.contains("product name 'Pair Tool': not found"));
-        assert!(user.contains("domain 'pair-tool' at any ending: not found"));
+        assert!(user.contains("domain 'pair-tool' at any ending probed: not found"));
         assert!(user.contains("covered premises: not found"));
         let _ = fs::remove_dir_all(&root);
     }

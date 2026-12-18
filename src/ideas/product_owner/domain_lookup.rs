@@ -6,10 +6,10 @@
 use std::process::Command;
 use std::time::Duration;
 
-use super::process::run_with_timeout;
+use crate::ideas::process::{run_with_timeout, ProcessError};
 
 /// The endings the look probes; any one that resolves counts.
-pub const DOMAIN_ENDINGS: [&str; 10] = [
+const DOMAIN_ENDINGS: [&str; 10] = [
     "com", "io", "ai", "dev", "app", "net", "org", "co", "de", "tech",
 ];
 
@@ -46,12 +46,24 @@ impl DomainLookup for HostLookup {
 fn host_status(domain: &str) -> Result<bool, String> {
     let mut command = Command::new("host");
     command.args(["-W", "2", domain]);
-    let output = run_with_timeout(command, HOST_WAIT, "host")?;
+    let output = run_with_timeout(command, HOST_WAIT, "host").map_err(host_error)?;
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
     match classify_host_output(&text, output.status.success()) {
         HostOutcome::Taken => Ok(true),
         HostOutcome::Miss => Ok(false),
         HostOutcome::Error => Err("host returned no answer".to_string()),
+    }
+}
+
+fn host_error(error: ProcessError) -> String {
+    match error {
+        ProcessError::NotFound => {
+            "the host CLI was not found; domains were not checked".to_string()
+        }
+        ProcessError::Timeout { name, seconds } => {
+            format!("{name} did not answer within {seconds} seconds")
+        }
+        ProcessError::Io(reason) => reason,
     }
 }
 

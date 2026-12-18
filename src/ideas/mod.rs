@@ -20,6 +20,7 @@ mod gate;
 mod history;
 mod model;
 pub mod product_owner;
+mod process;
 mod prompts;
 mod ranking;
 mod report;

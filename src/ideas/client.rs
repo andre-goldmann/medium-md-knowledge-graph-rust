@@ -3,10 +3,9 @@
 use std::fs;
 use std::io::Write;
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
-use std::thread;
 use std::time::Duration;
 
+use crate::ideas::process::{run_with_timeout, trimmed_detail, ProcessError};
 use crate::settings::Settings;
 
 pub trait ModelClient {
@@ -153,15 +152,23 @@ fn complete_grok(system: &str, user: &str, timeout: Duration) -> Result<String, 
         .ok_or_else(|| "Grok returned an unusable completion; nothing was written.".to_string())?
         .to_string();
     if let Some(session_id) = payload.get("sessionId").and_then(|value| value.as_str()) {
-        if !session_id.is_empty() {
-            let _ = Command::new("agent")
-                .args(["sessions", "delete", session_id])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-        }
+        forget_grok_session(session_id);
     }
     Ok(reply)
+}
+
+/// Deletes the session the Grok CLI opened for one request, so a
+/// one-shot completion leaves nothing behind. Both the ideas run and the
+/// live look's web searches use it.
+pub(crate) fn forget_grok_session(session_id: &str) {
+    if session_id.is_empty() {
+        return;
+    }
+    let _ = Command::new("agent")
+        .args(["sessions", "delete", session_id])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 struct CommandOutput {
@@ -185,50 +192,21 @@ fn temp_prompt(prefix: &str, suffix: &str, body: &str) -> Result<std::path::Path
 }
 
 fn run_command(
-    mut command: Command,
+    command: Command,
     timeout: Duration,
     name: &str,
     missing: &str,
     signed_out: &str,
 ) -> Result<CommandOutput, String> {
-    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let child = match command.spawn() {
-        Ok(child) => child,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            return Err(missing.to_string());
-        }
-        Err(err) => return Err(err.to_string()),
-    };
-    let id = child.id();
-    let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = tx.send(child.wait_with_output());
-    });
-    let output = match rx.recv_timeout(timeout) {
-        Ok(Ok(output)) => output,
-        Ok(Err(err)) => return Err(err.to_string()),
-        Err(_) => {
-            let _ = Command::new("kill").args(["-9", &id.to_string()]).status();
-            let _ = rx.recv_timeout(Duration::from_secs(2));
-            let label = if name == "pi" { "pi" } else { "Grok" };
-            return Err(format!(
-                "{label} did not answer within {} seconds; nothing was written.",
-                timeout.as_secs()
-            ));
-        }
-    };
+    let output = run_with_timeout(command, timeout, name).map_err(|err| match err {
+        ProcessError::NotFound => missing.to_string(),
+        ProcessError::Timeout { name, seconds } => format!(
+            "{name} did not answer within {seconds} seconds; nothing was written."
+        ),
+        ProcessError::Io(reason) => reason,
+    })?;
     if !output.status.success() {
-        let detail = String::from_utf8_lossy(if output.stderr.is_empty() {
-            &output.stdout
-        } else {
-            &output.stderr
-        });
-        let detail = detail.trim();
-        let detail = if detail.chars().count() > 500 {
-            detail.chars().take(500).collect::<String>()
-        } else {
-            detail.to_string()
-        };
+        let detail = trimmed_detail(&output, 500);
         let code = output.status.code().unwrap_or(1);
         let mut message = format!("{name} exited with code {code} before completing; nothing was written.");
         if name == "Grok" {

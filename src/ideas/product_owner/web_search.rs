@@ -10,7 +10,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::process::run_with_timeout;
+use crate::ideas::client::forget_grok_session;
+use crate::ideas::process::{run_with_timeout, trimmed_detail, ProcessError};
 use super::report::ReportIdea;
 use crate::ideas::model::parse_json_object;
 use crate::settings::Settings;
@@ -119,20 +120,10 @@ impl GrokSearch {
         command.arg(&scratch);
         command.args(["--system-prompt", SYSTEM_PROMPT, "--prompt-file"]);
         command.arg(&prompt_path);
-        let output = run_with_timeout(command, self.timeout, "Grok")?;
+        let output = run_with_timeout(command, self.timeout, "Grok").map_err(search_error)?;
         let _ = fs::remove_dir_all(&scratch);
         if !output.status.success() {
-            let detail = String::from_utf8_lossy(if output.stderr.is_empty() {
-                &output.stdout
-            } else {
-                &output.stderr
-            });
-            let detail = detail.trim();
-            let detail = if detail.chars().count() > 300 {
-                detail.chars().take(300).collect::<String>()
-            } else {
-                detail.to_string()
-            };
+            let detail = trimmed_detail(&output, 300);
             let code = output.status.code().unwrap_or(1);
             return Err(if detail.is_empty() {
                 format!("the web search exited with code {code}")
@@ -148,15 +139,21 @@ impl GrokSearch {
             .and_then(Value::as_str)
             .ok_or_else(|| "the web search returned an unusable completion".to_string())?;
         if let Some(session_id) = payload.get("sessionId").and_then(Value::as_str) {
-            if !session_id.is_empty() {
-                let _ = Command::new("agent")
-                    .args(["sessions", "delete", session_id])
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .status();
-            }
+            forget_grok_session(session_id);
         }
         Ok(reply.to_string())
+    }
+}
+
+fn search_error(error: ProcessError) -> String {
+    match error {
+        ProcessError::NotFound => {
+            "the Grok CLI was not found; this part of the live look did not succeed".to_string()
+        }
+        ProcessError::Timeout { name, seconds } => format!(
+            "{name} did not answer within {seconds} seconds; this part of the live look did not succeed"
+        ),
+        ProcessError::Io(reason) => reason,
     }
 }
 

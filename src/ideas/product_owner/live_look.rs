@@ -98,6 +98,18 @@ impl LiveLookOutcome {
     }
 }
 
+/// One part's human-readable name, for messages a person reads; the JSON
+/// keys stay machine-shaped.
+pub fn label(name: &str) -> &str {
+    match name {
+        OWN_REPOSITORIES => "own repositories",
+        PUBLIC_PROJECTS => "public projects",
+        TAKEN_NAMES => "taken names",
+        COVERED_PREMISES => "covered premises",
+        other => other,
+    }
+}
+
 /// The live look one pass gathers for one Idea. The owner is the GitHub
 /// owner named for the pass; the pass resolves its default before this.
 pub trait LiveLook {
@@ -131,5 +143,7 @@ mod tests {
             outcome.not_succeeded_parts(),
             vec!["public_projects", "taken_names", "covered_premises"]
         );
+        assert_eq!(label(OWN_REPOSITORIES), "own repositories");
+        assert_eq!(label("odd"), "odd");
     }
 }

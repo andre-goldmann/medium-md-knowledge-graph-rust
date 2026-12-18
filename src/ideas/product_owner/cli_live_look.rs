@@ -36,7 +36,7 @@ impl LiveLook for CliLiveLook {
         let repo_name_search = self
             .cli
             .search_repositories(&format!("{} in:name", idea.name));
-        let topic_search = self.cli.search_repositories(&query_from(idea));
+        let topic_search = self.cli.search_repositories(idea.name.trim());
         let domains = self.dns.probe(&artifacts::slug(&idea.name));
         LiveLookOutcome {
             own_repositories: own_repositories_part(owner, &self.cli),
@@ -45,11 +45,6 @@ impl LiveLook for CliLiveLook {
             covered_premises: covered_premises_part(&web),
         }
     }
-}
-
-/// The search query for public projects: the Idea's name as a topic.
-fn query_from(idea: &ReportIdea) -> String {
-    idea.name.trim().to_string()
 }
 
 pub fn own_repositories_part(owner: &str, gh: &dyn GhApi) -> LookPart {
@@ -110,7 +105,11 @@ pub fn public_projects_part(
     let open_source = match topic_search {
         Ok(repos) => SubResult {
             found: repos.iter().map(open_source_line).collect(),
-            missed: Vec::new(),
+            missed: if repos.is_empty() {
+                vec!["open-source projects: not found".to_string()]
+            } else {
+                Vec::new()
+            },
             note: None,
         },
         Err(reason) => failed_sub("open-source repositories were not checked", reason),
@@ -127,7 +126,11 @@ pub fn public_projects_part(
                     )
                 })
                 .collect(),
-            missed: Vec::new(),
+            missed: if findings.public_projects.is_empty() {
+                vec!["public projects on the web: not found".to_string()]
+            } else {
+                Vec::new()
+            },
             note: None,
         },
         Err(reason) => failed_sub("the web search did not succeed", reason),
@@ -217,7 +220,7 @@ pub fn covered_premises_part(web: &Result<WebFindings, String>) -> LookPart {
         .map(|premise| {
             format!(
                 "premise '{}' is provided by '{}' ({})",
-                premise.premise, premise.note, premise.url
+                premise.premise, premise.provided_by, premise.url
             )
         })
         .collect();
@@ -361,7 +364,7 @@ mod tests {
             }],
             covered_premises: vec![WebPremise {
                 premise: "barcode scanning".into(),
-                note: "ZXing".into(),
+                provided_by: "ZXing".into(),
                 url: "https://zxing.example".into(),
             }],
         }
@@ -508,6 +511,19 @@ mod tests {
             &web_failed,
         );
         assert!(matches!(both_failed, LookPart::NotSucceeded { .. }));
+
+        let missed = public_projects_part(&Ok(Vec::new()), &Ok(WebFindings::default()));
+        assert_eq!(
+            missed,
+            LookPart::Succeeded {
+                found: Vec::new(),
+                not_found: vec![
+                    "open-source projects: not found".to_string(),
+                    "public projects on the web: not found".to_string(),
+                ],
+                notes: Vec::new(),
+            }
+        );
     }
 
     #[test]

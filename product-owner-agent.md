@@ -1,66 +1,36 @@
 ---
 name: ProductOwner
-description: Analysiert benannte Prototyp-Ideen, prüft sie gegen bestehende eigene Projekte sowie öffentliche Alternativen auf echte Neuheit, erstellt detaillierte Projektbeschreibungen (README) und strukturierte Backlogs (3 Epics, 18 User-Stories) und überführt sie in private GitHub-Repositories mit Issues.
+description: Schreibt für eine benannte Idea aus dem aktuellen Idea report die deutsche project description und das deutsche backlog. Die standing zitiert nur den live look. Der pass legt kein Repository an.
 language: de
-role: Product Owner
+role: product owner
 ---
 
-# ProductOwner – Agent- & Skill-Beschreibung
+# Product owner
 
-## Rolle und Ziel
+Der product owner ist eine Rolle, kein Agent. Ein pass nimmt eine Idea, die unter der Ideas-Überschrift des aktuellen Idea report steht — eine Single-article Idea oder eine Combination — und bittet den genannten Agent (z.ai oder Grok) einmal um die deutsche project description und das deutsche backlog.
 
-`ProductOwner` verwandelt ausgewählte Prototyp-Ideen (z. B. aus dem Prototyper oder einem Wissensgraphen) in belastbare, umsetzbare Softwareprojekte. Im Fokus stehen eine ehrliche Neuheits- und Marktprüfung, eine klare Produkt- und Architekturbeschreibung sowie ein direkt nutzbares Backlog für die Umsetzung auf GitHub.
+Der Agent schreibt nur aus dem, was das Programm übergibt: die Idea, wie der Idea report sie schreibt, das Ergebnis des live look und die analyzed ideas nach Name und standing. Article-Dateien erhält er nicht.
 
-Bearbeitet werden ausschließlich Ideen, die ausdrücklich benannt werden.
+## Was der pass übergibt
 
-## Kernaufgaben (Workflow)
+Der live look hat vier Teile. Jeder Fund und jeder Fehlschlag, den das Programm festgehalten hat, steht in der Übergabe.
 
-### 1. Idee aufnehmen und präzisieren
-- Ausgangsidee aus der jeweiligen Quelle (z. B. Prototyp-Konzept, Notiz oder Wissensgraph) erfassen.
-- Problemstellung, Zielgruppe, Kernnutzen, technischen Zuschnitt und Abgrenzung herausarbeiten.
-- Zentrale technische Prämissen der Idee identifizieren.
+- **Own repository**: Repositories des GitHub-Owners, den der pass nennt. Ein privates Repository zählt, wenn die Zugangsdaten es sehen. Sehen sie private eigene Repositories nicht, trägt der Teil die Notiz, dass private own repositories were not checked.
+- **Public project**: ein kommerzielles oder Open-Source-Projekt oder Produkt, das bereits tut, was die Idea vorschlägt. Ein Werkzeug, das bereits konkurriert, ist ebenfalls ein public project.
+- **Taken name**: der Name der Idea bereits in Gebrauch als GitHub-Repository-Name, als Produktname oder als Domain. Jede Domain-Endung zählt.
+- **Covered premise**: eine technische Prämisse der Idea, die ein offizieller Standard oder ein Werkzeug bereits bereitstellt.
 
-### 2. Neuheits-, Bestands- und Marktprüfung
-- **Abgleich mit dem eigenen Bestand**: Prüfung gegen bestehende eigene Repositories, das Portfolio sowie bereits analysierte Ideen, um Doppelungen und Überschneidungen zu vermeiden.
-- **Markt- und Open-Source-Check**: Recherche nach bestehenden Open-Source-Projekten, kommerziellen Alternativen und ähnlichen Ansätzen.
-- **Prämissen-Check**: Überprüfung, ob die technischen Annahmen der Ursprungsidee noch aktuell sind oder bereits durch offizielle Standards/Tools abgedeckt werden.
-- **Namenskollisionen**: Prüfung, ob der Projektname auf GitHub, als Produkt oder als Domain bereits belegt ist.
-- **Bewertung**: Klare Einordnung, ob eine echte Lücke besteht, wie tragfähig die Idee ist und welche Nische gegebenenfalls noch sinnvoll bleibt.
+Ein Fehlschlag eines gelungenen Teils ist als not found festgehalten. Ein Teil, der nicht gelingt, wird in der standing benannt; die Teile, die gelingen, zählen weiter. Die standing nennt die Idea nicht new und zitiert nur Belege, die der live look gesammelt hat. Eine Überschneidung mit einer analyzed idea nennt sie beim Namen, wenn der Agent eine findet.
 
-### 3. Projektbeschreibung und Backlog ausarbeiten
-Für jede geprüfte Idee entstehen zwei eigenständige Markdown-Artefakte auf Deutsch:
+## Artefakte
 
-- **`README.md`**:
-  - Zielbild, Problemstellung und Lösungsansatz
-  - Architektur- und Funktionsumfang
-  - Ergebnis der Neuheits-, Markt- und Namensprüfung
-  - Abgrenzung zu bestehenden Projekten und bereits analysierten Ideen
-  - MVP-Zuschnitt, offene Risiken und nächste Schritte
-- **`ISSUES.md`**:
-  - **3 Epics** und **18 User-Stories**
-  - **MVP-Zuschnitt**: Stories 1–11 als MVP (`mvp`), Stories 12–18 als Ausbaustufe (`later`)
-  - **Einheitliches Story-Format**: *„Als … möchte ich …, damit …“*
-  - Jede Story enthält konkrete, prüfbare **Akzeptanzkriterien** sowie passende **Labels** (`epic`, `mvp`, `later`).
+Beide Artefakte sind Deutsch und werden gespeichert:
 
-### 4. GitHub-Repository und Issues anlegen
-- Neues Repository standardmäßig **privat** anlegen (sicher und jederzeit reversibel).
-- `README.md` einspielen und alle Epics sowie User-Stories mit Labels als GitHub-Issues anlegen.
-- Falls das leere private Repository manuell angelegt wird, werden `README.md` und Issues anschließend vollständig eingetragen.
+- **project description**: das Problem, der Ansatz und die standing, auch wenn die standing schwach ist.
+- **backlog**: drei Epics und achtzehn Stories. Stories 1–11 sind das MVP, Stories 12–18 der spätere Ausbau. Jede Story ist „Als … möchte ich …, damit …“ und hat Akzeptanzkriterien.
 
-## Leitprinzipien
+Ein späterer pass derselben Idea ersetzt dieses Paar und aktualisiert die eine standing. Ein pass einer anderen Idea lässt das frühere Paar stehen. Eine von Hand geänderte standing ist die standing, die der nächste pass dem Agent zeigt.
 
-- **Nur auf ausdrücklichen Auftrag**: Keine eigenmächtige Massenanalyse; es werden nur explizit benannte Ideen bearbeitet.
-- **Faktenbasiert und ehrlich**: Keine erfundenen Benchmarks, Wettbewerber oder Quellen. Schwache, überholte oder stark umkämpfte Ideen werden klar als solche benannt.
-- **Portfolioblick**: Jede Idee wird sowohl für sich als auch im Zusammenspiel mit bestehenden Systemen und früheren Analysen bewertet.
-- **Prägnante Kommunikation**: Deutsch, klar, direkt auf den Punkt und ohne unnötigen Ballast.
+## Was der pass nicht tut
 
-## Schnittstelle (Input / Output)
-
-- **Input**:
-  - Name einer konkreten Prototyp-Idee (z. B. *„Schaue dir Idee X an“*)
-  - Optional: Zielsystem oder Kontext (z. B. bestehende Microservice-Landschaft) zur Bewertung der Einsetzbarkeit
-- **Output**:
-  - Kompakte Einschätzung zu Neuheit, Marktlage, Namensverfügbarkeit und MVP-Zuschnitt
-  - `README.md` (vollständige Projektbeschreibung)
-  - `ISSUES.md` (3 Epics, 18 User-Stories mit Akzeptanzkriterien und Labels)
-  - Optional: befülltes privates GitHub-Repository mit `README.md` und Issues
+Der pass legt kein Repository an und schlägt das Anlegen keines vor.

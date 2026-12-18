@@ -17,6 +17,11 @@ use crate::settings::Settings;
 use crate::similarity::{self, ChunkMeta};
 use crate::vocab::{self, ConceptSpec};
 
+/// Stages recorded when one Article's chunks, mentions, and links are stored.
+pub(crate) const ARTICLE_STAGES: &[&str] = &["1", "2", "3", "4"];
+/// Stages recorded when embeddings, relationships, and export finish for the graph.
+pub(crate) const GRAPH_STAGES: &[&str] = &["5", "6", "7"];
+
 #[derive(Clone, Debug, Default)]
 pub struct RunStats {
     pub scanned: usize,
@@ -91,6 +96,13 @@ pub fn run_pipeline(
         }
     }
     let keep: Vec<String> = hashes.keys().cloned().collect();
+    // Taken before delete_missing so a deletion-only run still differs from
+    // `keep`. Comparing after the delete hides that change and leaves links
+    // on unchanged Articles pointing at a removed target.
+    let prev_inventory: BTreeSet<String> = crate::storage::list_article_paths(&conn)?
+        .into_iter()
+        .map(|article| article.path)
+        .collect();
     stats.removed = graph_store::delete_missing(&conn, &keep)?;
 
     let nlp = if to_process.is_empty() {
@@ -106,7 +118,6 @@ pub fn run_pipeline(
     for article in crate::storage::list_article_paths(&conn)? {
         articles_by_path.insert(article.path, article.id);
     }
-    let prev_inventory: BTreeSet<String> = articles_by_path.keys().cloned().collect();
     for rel in &to_process {
         let text = fs::read_to_string(articles_dir.join(rel))
             .map_err(|err| format!("failed to read '{rel}': {err}"))?;
@@ -135,7 +146,7 @@ pub fn run_pipeline(
         let rel_path = rel.clone();
         let content_hash = hashes.get(rel).cloned().unwrap_or_default();
         graph_store::with_savepoint(&conn, "article", |conn| {
-            graph_store::remove_stages(conn, &rel_path, &["1", "2", "3", "4"])?;
+            graph_store::remove_stages(conn, &rel_path, ARTICLE_STAGES)?;
             let chunks = chunk::chunk_prose(&parsed.prose_blocks, &settings.chunking, &mut |text| {
                 encoder.count_tokens(text)
             });
@@ -174,29 +185,13 @@ pub fn run_pipeline(
                 &mut stats,
             )?;
             let links = parse::resolve_links(parsed, &all_paths);
-            let rows: Vec<(String, String, String, String, Option<i64>, Option<String>)> = links
-                .into_iter()
-                .map(|link| {
-                    let target_id = link
-                        .target_article_path
-                        .as_ref()
-                        .and_then(|path| articles_by_path.get(path).copied());
-                    (
-                        link.link_type,
-                        link.target,
-                        link.label,
-                        link.source_heading_path,
-                        target_id,
-                        link.target_article_path,
-                    )
-                })
-                .collect();
+            let rows = link_rows(links, &articles_by_path);
             graph_store::replace_links(conn, article_id, &rows, &processing_version)?;
             graph_store::record_state(
                 conn,
                 &rel_path,
                 &content_hash,
-                &["1", "2", "3", "4"],
+                ARTICLE_STAGES,
                 &model_version,
                 &processing_version,
             )?;
@@ -267,7 +262,7 @@ pub fn run_pipeline(
     );
     graph_store::with_transaction(&conn, |conn| {
         for path in hashes.keys() {
-            graph_store::remove_stages(conn, path, &["5", "6", "7"])?;
+            graph_store::remove_stages(conn, path, GRAPH_STAGES)?;
         }
         graph_store::replace_relationships(conn, &built.records)?;
         graph_store::replace_similarities(conn, &similarity_rows, &model_version, &processing_version)?;
@@ -287,7 +282,7 @@ pub fn run_pipeline(
     graph_store::append_stages(
         &conn,
         &hashes,
-        &["5", "6", "7"],
+        GRAPH_STAGES,
         &model_version,
         &processing_version,
     )?;
@@ -566,27 +561,34 @@ fn refresh_stored_links(
             .map_err(|err| format!("failed to read '{rel}': {err}"))?;
         let parsed = parse::parse_article(rel, &text);
         let links = parse::resolve_links(&parsed, &all_paths);
-        let rows: Vec<(String, String, String, String, Option<i64>, Option<String>)> = links
-            .into_iter()
-            .map(|link| {
-                let target_id = link
-                    .target_article_path
-                    .as_ref()
-                    .and_then(|path| articles_by_path.get(path).copied());
-                (
-                    link.link_type,
-                    link.target,
-                    link.label,
-                    link.source_heading_path,
-                    target_id,
-                    link.target_article_path,
-                )
-            })
-            .collect();
+        let rows = link_rows(links, articles_by_path);
         graph_store::replace_links(conn, article_id, &rows, processing_version)?;
-        graph_store::remove_stages(conn, rel, &["5", "6", "7"])?;
+        graph_store::remove_stages(conn, rel, GRAPH_STAGES)?;
     }
     Ok(())
+}
+
+fn link_rows(
+    links: Vec<parse::LinkRef>,
+    articles_by_path: &BTreeMap<String, i64>,
+) -> Vec<graph_store::ArticleLinkRow> {
+    links
+        .into_iter()
+        .map(|link| {
+            let target_article_id = link
+                .target_article_path
+                .as_ref()
+                .and_then(|path| articles_by_path.get(path).copied());
+            graph_store::ArticleLinkRow {
+                link_type: link.link_type,
+                target: link.target,
+                label: link.label,
+                source_heading_path: link.source_heading_path,
+                target_article_id,
+                target_article_path: link.target_article_path,
+            }
+        })
+        .collect()
 }
 
 pub(crate) fn rel_path(root: &Path, path: &Path) -> String {
@@ -736,6 +738,92 @@ mod tests {
             )
             .unwrap();
         assert!(stages.contains("\"7\""), "{stages}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn deleting_an_article_refreshes_links_from_unchanged_articles() {
+        let root = std::env::temp_dir().join(format!("kg-links-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("articles")).unwrap();
+        fs::create_dir_all(root.join("config")).unwrap();
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        fs::copy(manifest.join("config/settings.yaml"), root.join("config/settings.yaml")).unwrap();
+        fs::copy(manifest.join("config/concepts.yaml"), root.join("config/concepts.yaml")).unwrap();
+        fs::copy(
+            manifest.join("config/corpus-vocabulary.yaml"),
+            root.join("config/corpus-vocabulary.yaml"),
+        )
+        .unwrap();
+        let articles = root.join("articles");
+        let database = root.join("data").join("knowledge.db");
+        let embeddings = root.join("data").join("embeddings.npy");
+        let settings_text = fs::read_to_string(root.join("config/settings.yaml"))
+            .unwrap()
+            .replace("articles_dir: articles", &format!("articles_dir: {}", articles.display()))
+            .replace(
+                "database_path: data/knowledge.db",
+                &format!("database_path: {}", database.display()),
+            )
+            .replace(
+                "embeddings_path: data/embeddings.npy",
+                &format!("embeddings_path: {}", embeddings.display()),
+            )
+            .replace(
+                "concepts_config: config/concepts.yaml",
+                &format!("concepts_config: {}", root.join("config/concepts.yaml").display()),
+            )
+            .replace(
+                "corpus_vocabulary_config: config/corpus-vocabulary.yaml",
+                &format!(
+                    "corpus_vocabulary_config: {}",
+                    root.join("config/corpus-vocabulary.yaml").display()
+                ),
+            )
+            .replace(
+                "concepts_dir: concepts",
+                &format!("concepts_dir: {}", root.join("concepts").display()),
+            )
+            .replace(
+                "vault_dir: vault",
+                &format!("vault_dir: {}", root.join("vault").display()),
+            );
+        fs::write(root.join("config/settings.yaml"), settings_text).unwrap();
+        fs::write(
+            root.join("articles/source.md"),
+            "# Source\n\nA Personal AI Agent keeps the local notes. See [the other note](other.md) for the private history of every conversation the operator starts on this machine during the week.\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join("articles/other.md"),
+            "# Other\n\nThe other note stores the private history of every conversation the operator starts on this machine during the week.\n",
+        )
+        .unwrap();
+        let settings = load_settings(&root.join("config/settings.yaml")).unwrap();
+        let mut encode = FixedEncoder;
+        run_pipeline(&settings, true, &mut encode).unwrap();
+        let resolved_link = |conn: &rusqlite::Connection| -> (i64, Option<i64>) {
+            conn.query_row(
+                "SELECT resolved, target_article_id FROM article_links
+                 WHERE link_type = 'markdown_link' AND target = 'other.md'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+        };
+        {
+            let conn = rusqlite::Connection::open(&database).unwrap();
+            let (resolved, target_id) = resolved_link(&conn);
+            assert_eq!(resolved, 1, "the first run should resolve the link");
+            assert!(target_id.is_some());
+        }
+        fs::remove_file(root.join("articles/other.md")).unwrap();
+        let mut encode = FixedEncoder;
+        run_pipeline(&settings, false, &mut encode).unwrap();
+        let conn = rusqlite::Connection::open(&database).unwrap();
+        let (resolved, target_id) = resolved_link(&conn);
+        assert_eq!(resolved, 0, "{resolved} target={target_id:?}");
+        assert!(target_id.is_none());
         let _ = fs::remove_dir_all(&root);
     }
 }

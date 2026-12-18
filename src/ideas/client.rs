@@ -5,7 +5,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use crate::ideas::process::{run_with_timeout, trimmed_detail, ProcessError};
+use crate::ideas::process::{run_with_timeout, trimmed_detail};
 use crate::settings::Settings;
 
 pub trait ModelClient {
@@ -143,13 +143,21 @@ fn complete_grok(system: &str, user: &str, timeout: Duration) -> Result<String, 
     );
     let _ = fs::remove_dir_all(&scratch);
     let output = result?;
-    let payload: serde_json::Value = serde_json::from_str(&output.stdout).map_err(|_| {
-        "Grok returned an unusable completion; nothing was written.".to_string()
-    })?;
+    grok_completion_text(
+        &output.stdout,
+        "Grok returned an unusable completion; nothing was written.",
+    )
+}
+
+/// The `text` of one Grok CLI JSON completion. A `sessionId` on that
+/// payload is deleted before the text is returned.
+pub(crate) fn grok_completion_text(stdout: &str, unusable: &str) -> Result<String, String> {
+    let payload: serde_json::Value =
+        serde_json::from_str(stdout).map_err(|_| unusable.to_string())?;
     let reply = payload
         .get("text")
         .and_then(|value| value.as_str())
-        .ok_or_else(|| "Grok returned an unusable completion; nothing was written.".to_string())?
+        .ok_or_else(|| unusable.to_string())?
         .to_string();
     if let Some(session_id) = payload.get("sessionId").and_then(|value| value.as_str()) {
         forget_grok_session(session_id);
@@ -198,20 +206,12 @@ fn run_command(
     missing: &str,
     signed_out: &str,
 ) -> Result<CommandOutput, String> {
-    let output = run_with_timeout(command, timeout, name).map_err(|err| match err {
-        ProcessError::NotFound => missing.to_string(),
-        ProcessError::Timeout { name, seconds } => format!(
-            "{name} did not answer within {seconds} seconds; nothing was written."
-        ),
-        ProcessError::Io(reason) => reason,
-    })?;
+    let output = run_with_timeout(command, timeout, name)
+        .map_err(|err| err.into_message(missing, "; nothing was written."))?;
     if !output.status.success() {
         let detail = trimmed_detail(&output, 500);
         let code = output.status.code().unwrap_or(1);
         let mut message = format!("{name} exited with code {code} before completing; nothing was written.");
-        if name == "Grok" {
-            message = format!("Grok exited with code {code} before completing; nothing was written.");
-        }
         if !detail.is_empty() {
             message.push_str(&format!(" The CLI said: {detail}"));
         }

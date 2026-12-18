@@ -190,15 +190,10 @@ fn parse_repos(output: &str) -> Vec<Repo> {
 }
 
 fn gh_error(error: ProcessError) -> String {
-    match error {
-        ProcessError::NotFound => {
-            "the gh CLI was not found; this part of the live look did not succeed".to_string()
-        }
-        ProcessError::Timeout { name, seconds } => format!(
-            "{name} did not answer within {seconds} seconds; this part of the live look did not succeed"
-        ),
-        ProcessError::Io(reason) => reason,
-    }
+    error.into_message(
+        "the gh CLI was not found; this part of the live look did not succeed",
+        "; this part of the live look did not succeed",
+    )
 }
 
 #[cfg(test)]

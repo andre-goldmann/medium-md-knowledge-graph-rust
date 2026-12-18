@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::ideas::client::forget_grok_session;
+use crate::ideas::client::grok_completion_text;
 use crate::ideas::process::{run_with_timeout, trimmed_detail, ProcessError};
 use super::report::ReportIdea;
 use crate::ideas::model::parse_json_object;
@@ -66,7 +66,8 @@ pub struct WebName {
 #[derive(Clone, Debug, PartialEq)]
 pub struct WebPremise {
     pub premise: String,
-    pub note: String,
+    /// The standard or tool the live look found already providing `premise`.
+    pub provided_by: String,
     pub url: String,
 }
 
@@ -132,29 +133,15 @@ impl GrokSearch {
             });
         }
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-        let payload: Value = serde_json::from_str(&stdout)
-            .map_err(|_| "the web search returned an unusable completion".to_string())?;
-        let reply = payload
-            .get("text")
-            .and_then(Value::as_str)
-            .ok_or_else(|| "the web search returned an unusable completion".to_string())?;
-        if let Some(session_id) = payload.get("sessionId").and_then(Value::as_str) {
-            forget_grok_session(session_id);
-        }
-        Ok(reply.to_string())
+        grok_completion_text(&stdout, "the web search returned an unusable completion")
     }
 }
 
 fn search_error(error: ProcessError) -> String {
-    match error {
-        ProcessError::NotFound => {
-            "the Grok CLI was not found; this part of the live look did not succeed".to_string()
-        }
-        ProcessError::Timeout { name, seconds } => format!(
-            "{name} did not answer within {seconds} seconds; this part of the live look did not succeed"
-        ),
-        ProcessError::Io(reason) => reason,
-    }
+    error.into_message(
+        "the Grok CLI was not found; this part of the live look did not succeed",
+        "; this part of the live look did not succeed",
+    )
 }
 
 fn temp_scratch() -> Result<PathBuf, String> {
@@ -185,72 +172,76 @@ fn require_array<'a>(value: Option<&'a Value>, field: &str) -> Result<&'a Vec<Va
         .ok_or_else(|| format!("the web search response field '{field}' must be an array"))
 }
 
-fn parse_projects(value: Option<&Value>) -> Result<Vec<WebProject>, String> {
-    let items = require_array(value, "public_projects")?;
-    let mut projects = Vec::new();
+fn parse_entries<T>(
+    value: Option<&Value>,
+    field: &str,
+    parse_entry: impl Fn(&serde_json::Map<String, Value>) -> Result<T, String>,
+) -> Result<Vec<T>, String> {
+    let items = require_array(value, field)?;
+    let mut parsed = Vec::with_capacity(items.len());
     for raw in items {
-        let map = raw
-            .as_object()
-            .ok_or_else(|| "the web search response public_projects entries must be objects")?;
-        let name = text_field(map, "name");
-        let url = text_field(map, "url");
-        if name.is_empty() {
-            continue;
-        }
-        projects.push(WebProject {
-            name,
-            url,
-            note: text_field(map, "note"),
-        });
+        let map = raw.as_object().ok_or_else(|| {
+            format!("the web search response {field} entries must be objects")
+        })?;
+        parsed.push(parse_entry(map)?);
     }
-    Ok(projects)
+    Ok(parsed)
+}
+
+fn parse_projects(value: Option<&Value>) -> Result<Vec<WebProject>, String> {
+    parse_entries(value, "public_projects", |map| {
+        Ok(WebProject {
+            name: required_text(map, "name", "public_projects")?,
+            url: required_text(map, "url", "public_projects")?,
+            note: optional_text(map, "note", "public_projects")?,
+        })
+    })
 }
 
 fn parse_names(value: Option<&Value>) -> Result<Vec<WebName>, String> {
-    let items = require_array(value, "product_name_in_use")?;
-    let mut names = Vec::new();
-    for raw in items {
-        let map = raw.as_object().ok_or_else(|| {
-            "the web search response product_name_in_use entries must be objects"
-        })?;
-        let name = text_field(map, "name");
-        if name.is_empty() {
-            continue;
-        }
-        names.push(WebName {
-            name,
-            url: text_field(map, "url"),
-        });
-    }
-    Ok(names)
+    parse_entries(value, "product_name_in_use", |map| {
+        Ok(WebName {
+            name: required_text(map, "name", "product_name_in_use")?,
+            url: required_text(map, "url", "product_name_in_use")?,
+        })
+    })
 }
 
 fn parse_premises(value: Option<&Value>) -> Result<Vec<WebPremise>, String> {
-    let items = require_array(value, "covered_premises")?;
-    let mut premises = Vec::new();
-    for raw in items {
-        let map = raw
-            .as_object()
-            .ok_or_else(|| "the web search response covered_premises entries must be objects")?;
-        let premise = text_field(map, "premise");
-        if premise.is_empty() {
-            continue;
-        }
-        premises.push(WebPremise {
-            premise,
-            note: text_field(map, "provided_by"),
-            url: text_field(map, "url"),
-        });
-    }
-    Ok(premises)
+    parse_entries(value, "covered_premises", |map| {
+        Ok(WebPremise {
+            premise: required_text(map, "premise", "covered_premises")?,
+            provided_by: required_text(map, "provided_by", "covered_premises")?,
+            url: required_text(map, "url", "covered_premises")?,
+        })
+    })
 }
 
-fn text_field(map: &serde_json::Map<String, Value>, key: &str) -> String {
-    map.get(key)
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_string()
+fn required_text(
+    map: &serde_json::Map<String, Value>,
+    key: &str,
+    entry: &str,
+) -> Result<String, String> {
+    match map.get(key) {
+        Some(Value::String(text)) if !text.trim().is_empty() => Ok(text.trim().to_string()),
+        _ => Err(format!(
+            "the web search response {entry} field '{key}' must be a non-empty string"
+        )),
+    }
+}
+
+fn optional_text(
+    map: &serde_json::Map<String, Value>,
+    key: &str,
+    entry: &str,
+) -> Result<String, String> {
+    match map.get(key) {
+        None => Ok(String::new()),
+        Some(Value::String(text)) => Ok(text.trim().to_string()),
+        _ => Err(format!(
+            "the web search response {entry} field '{key}' must be a string"
+        )),
+    }
 }
 
 #[cfg(test)]
@@ -281,7 +272,7 @@ mod tests {
             parsed.covered_premises,
             vec![WebPremise {
                 premise: "barcode scanning".into(),
-                note: "ZXing".into(),
+                provided_by: "ZXing".into(),
                 url: "https://zxing.example".into(),
             }]
         );
@@ -303,6 +294,23 @@ mod tests {
         // A find without a name is skipped, not fatal.
         assert!(parse_findings(
             r#"{"public_projects":["x"],"product_name_in_use":[],"covered_premises":[]}"#,
+        )
+        .is_err());
+        // A find missing a required field is malformed, so the lookup did not succeed.
+        assert!(parse_findings(
+            r#"{"public_projects":[{}],"product_name_in_use":[],"covered_premises":[]}"#,
+        )
+        .is_err());
+        assert!(parse_findings(
+            r#"{"public_projects":[{"name":"Regal"}],"product_name_in_use":[],"covered_premises":[]}"#,
+        )
+        .is_err());
+        assert!(parse_findings(
+            r#"{"public_projects":[],"product_name_in_use":[{"name":1,"url":"https://shelf.example"}],"covered_premises":[]}"#,
+        )
+        .is_err());
+        assert!(parse_findings(
+            r#"{"public_projects":[],"product_name_in_use":[],"covered_premises":[{"premise":"scanning"}]}"#,
         )
         .is_err());
     }

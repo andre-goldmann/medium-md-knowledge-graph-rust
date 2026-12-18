@@ -78,15 +78,7 @@ fn resolver_failure_detail(text: &str) -> Option<String> {
 }
 
 fn host_error(error: ProcessError) -> String {
-    match error {
-        ProcessError::NotFound => {
-            "the host CLI was not found; domains were not checked".to_string()
-        }
-        ProcessError::Timeout { name, seconds } => {
-            format!("{name} did not answer within {seconds} seconds")
-        }
-        ProcessError::Io(reason) => reason,
-    }
+    error.into_message("the host CLI was not found; domains were not checked", "")
 }
 
 #[derive(Debug, PartialEq)]

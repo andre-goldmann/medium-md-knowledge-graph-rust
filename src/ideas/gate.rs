@@ -5,10 +5,9 @@ use std::path::Path;
 
 use rusqlite::{Connection, OpenFlags};
 
-use crate::pipeline::{rel_path, scan_articles, sha256_file};
+use crate::pipeline::{rel_path, scan_articles, sha256_file, ARTICLE_STAGES, GRAPH_STAGES};
 use crate::settings::Settings;
 
-const STAGES: [&str; 7] = ["1", "2", "3", "4", "5", "6", "7"];
 const RUN_PIPELINE_HINT: &str = "Run the graph pipeline ('knowledge run') first.";
 
 #[derive(Clone, Debug)]
@@ -110,7 +109,7 @@ pub fn check_graph_currency(settings: &Settings) -> Result<GraphCurrency, String
         .keys()
         .filter(|path| {
             state.iter().find(|(stored, _)| stored == *path).is_some_and(|(_, row)| {
-                !STAGES.iter().all(|stage| row.stages.iter().any(|stored| stored == stage))
+                !ARTICLE_STAGES.iter().chain(GRAPH_STAGES.iter()).all(|stage| row.stages.iter().any(|stored| stored == *stage))
             })
         })
         .cloned()

@@ -50,6 +50,21 @@ pub fn run_with_timeout(
     Ok(output)
 }
 
+impl ProcessError {
+    /// `not_found` is the message when the CLI binary is missing.
+    /// `timeout_suffix` is appended after the seconds (empty, or a leading
+    /// separator plus the caller's consequence).
+    pub fn into_message(self, not_found: &str, timeout_suffix: &str) -> String {
+        match self {
+            ProcessError::NotFound => not_found.to_string(),
+            ProcessError::Timeout { name, seconds } => {
+                format!("{name} did not answer within {seconds} seconds{timeout_suffix}")
+            }
+            ProcessError::Io(reason) => reason,
+        }
+    }
+}
+
 /// The stderr (or stdout when stderr is empty), trimmed and capped.
 pub fn trimmed_detail(output: &Output, cap: usize) -> String {
     let detail = String::from_utf8_lossy(if output.stderr.is_empty() {

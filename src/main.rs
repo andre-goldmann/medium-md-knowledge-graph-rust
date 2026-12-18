@@ -247,7 +247,7 @@ fn product_owner_command(
     owner: &str,
 ) -> Result<u8, String> {
     let mut client = knowledge::ideas::LiveClient::from_settings(settings);
-    let mut live_look = knowledge::ideas::product_owner::GhLiveLook::from_settings(settings);
+    let mut live_look = knowledge::ideas::product_owner::CliLiveLook::from_settings(settings);
     knowledge::ideas::product_owner::run_pass(
         settings,
         &knowledge::ideas::product_owner::PassRequest {

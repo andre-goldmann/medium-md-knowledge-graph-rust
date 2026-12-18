@@ -1,0 +1,211 @@
+//! The GitHub API surface the live look uses, driven through the `gh` CLI.
+//! Reads only: the authenticated login, repositories the credential can
+//! see, and repository search. The look never creates a repository.
+
+use std::process::Command;
+use std::time::Duration;
+
+use super::process::run_with_timeout;
+use crate::settings::Settings;
+
+/// One repository as the GitHub API reports it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Repo {
+    pub full_name: String,
+    pub visibility: String,
+    pub description: String,
+}
+
+impl Repo {
+    /// The repository's own name, after the owner.
+    pub fn short_name(&self) -> &str {
+        self.full_name
+            .rsplit_once('/')
+            .map(|(_, name)| name)
+            .unwrap_or(self.full_name.as_str())
+    }
+}
+
+pub trait GhApi {
+    fn authenticated_login(&self) -> Result<String, String>;
+    /// Every repository of the authenticated account the credential can
+    /// see, private ones included.
+    fn own_account_repositories(&self) -> Result<Vec<Repo>, String>;
+    /// Another owner's public repositories.
+    fn owner_repositories(&self, owner: &str) -> Result<Vec<Repo>, String>;
+    /// Repository search results for one query.
+    fn search_repositories(&self, query: &str) -> Result<Vec<Repo>, String>;
+}
+
+pub struct GhCli {
+    timeout: Duration,
+}
+
+impl GhCli {
+    pub fn from_settings(settings: &Settings) -> Self {
+        Self {
+            timeout: Duration::from_secs(settings.ideas.request_timeout_seconds),
+        }
+    }
+
+    fn api(&self, endpoint: &str, jq: &str) -> Result<String, String> {
+        let mut command = Command::new("gh");
+        command.args(["api", "--paginate", endpoint, "--jq", jq]);
+        let output = run_with_timeout(command, self.timeout, "gh")?;
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        if !output.status.success() {
+            let detail = trimmed_detail(&output, 300);
+            let code = output.status.code().unwrap_or(1);
+            return Err(if detail.is_empty() {
+                format!("gh exited with code {code}")
+            } else {
+                format!("gh exited with code {code}: {detail}")
+            });
+        }
+        Ok(stdout)
+    }
+}
+
+impl GhApi for GhCli {
+    fn authenticated_login(&self) -> Result<String, String> {
+        let login = self.api("user", ".login")?;
+        let login = login.trim();
+        if login.is_empty() {
+            return Err("gh returned no login".to_string());
+        }
+        Ok(login.to_string())
+    }
+
+    fn own_account_repositories(&self) -> Result<Vec<Repo>, String> {
+        let lines = self.api(
+            "user/repos?per_page=100",
+            r#".[] | [.full_name, .visibility, (.description // "")] | @tsv"#,
+        )?;
+        Ok(parse_repos(&lines))
+    }
+
+    fn owner_repositories(&self, owner: &str) -> Result<Vec<Repo>, String> {
+        let lines = self.api(
+            &format!("users/{owner}/repos?per_page=100"),
+            r#".[] | [.full_name, .visibility, (.description // "")] | @tsv"#,
+        )?;
+        Ok(parse_repos(&lines))
+    }
+
+    fn search_repositories(&self, query: &str) -> Result<Vec<Repo>, String> {
+        let lines = self.api(
+            &format!("search/repositories?q={}&per_page=5", encode_query(query)),
+            r#".items[] | [.full_name, (.visibility // "public"), (.description // "")] | @tsv"#,
+        )?;
+        Ok(parse_repos(&lines))
+    }
+}
+
+/// Percent-encoding for one search query value: everything but letters,
+/// digits, and the harmless punctuation becomes `%XX` or `+` for a space.
+fn encode_query(value: &str) -> String {
+    let mut encoded = String::new();
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => {
+                encoded.push(byte as char)
+            }
+            b' ' => encoded.push('+'),
+            other => encoded.push_str(&format!("%{other:02X}")),
+        }
+    }
+    encoded
+}
+
+fn parse_repos(output: &str) -> Vec<Repo> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split('\t');
+            let full_name = fields.next()?.trim().to_string();
+            if full_name.is_empty() {
+                return None;
+            }
+            let visibility = fields.next().unwrap_or("").trim().to_string();
+            let description = fields.next().unwrap_or("").trim().to_string();
+            Some(Repo {
+                full_name,
+                visibility,
+                description,
+            })
+        })
+        .collect()
+}
+
+fn trimmed_detail(output: &std::process::Output, cap: usize) -> String {
+    let detail = String::from_utf8_lossy(if output.stderr.is_empty() {
+        &output.stdout
+    } else {
+        &output.stderr
+    });
+    let detail = detail.trim();
+    if detail.chars().count() > cap {
+        detail.chars().take(cap).collect::<String>()
+    } else {
+        detail.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repo_lines_parse_from_tsv() {
+        let repos = parse_repos("a/knowledge\tprivate\tA graph\ndgahagan/shelf\tpublic\t\n\n");
+        assert_eq!(
+            repos,
+            vec![
+                Repo {
+                    full_name: "a/knowledge".into(),
+                    visibility: "private".into(),
+                    description: "A graph".into(),
+                },
+                Repo {
+                    full_name: "dgahagan/shelf".into(),
+                    visibility: "public".into(),
+                    description: String::new(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn the_short_name_drops_the_owner() {
+        let repo = Repo {
+            full_name: "acme/microservice-impact-map".into(),
+            visibility: "public".into(),
+            description: String::new(),
+        };
+        assert_eq!(repo.short_name(), "microservice-impact-map");
+    }
+
+    #[test]
+    fn queries_encode_for_the_search_endpoint() {
+        assert_eq!(
+            encode_query("Microservice Impact Map in:name"),
+            "Microservice+Impact+Map+in%3Aname"
+        );
+        assert_eq!(encode_query("shelf"), "shelf");
+    }
+
+    #[test]
+    #[ignore = "runs the real gh CLI against github.com"]
+    fn the_real_gh_cli_gathers_the_default_owner() {
+        let cli = GhCli {
+            timeout: Duration::from_secs(120),
+        };
+        assert_eq!(cli.authenticated_login().unwrap(), "andre-goldmann");
+        let repos = cli.own_account_repositories().unwrap();
+        assert!(repos
+            .iter()
+            .any(|repo| repo.full_name == "andre-goldmann/medium-md-knowledge-graph-rust"));
+        let found = cli.search_repositories("shelf in:name").unwrap();
+        assert!(found.iter().any(|repo| repo.full_name == "dgahagan/shelf"));
+    }
+}

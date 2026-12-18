@@ -14,14 +14,18 @@ use super::client::{self, ModelClient};
 use super::history;
 
 mod artifacts;
-mod gh_live_look;
+mod cli_live_look;
+mod domain_lookup;
+mod gh_api;
 mod live_look;
 mod memory;
 mod model;
+mod process;
 mod prompts;
 mod report;
+mod web_search;
 
-pub use gh_live_look::{GhApi, GhLiveLook};
+pub use cli_live_look::CliLiveLook;
 pub use live_look::{LiveLook, LiveLookOutcome, LookPart};
 pub use memory::AnalyzedIdea;
 pub use report::{IdeaKind, ParsedReport, ReportIdea};
@@ -659,6 +663,144 @@ mod tests {
     const RESPONSE_OWN: &str = r##"{"project_description":"# Projektbeschreibung: Shelf\n\n## Problem\nNotizen gehen verloren.\n\n## Ansatz\nEin Regal.\n\n## Beurteilung\nEigenes Repository andre-goldmann/knowledge (privat) bereits vorhanden; öffentliche Projekte wurden nicht geprüft. Die Idee wird nicht als neu bezeichnet.","standing":"Eigenes Repository geprüft, öffentliche Projekte nicht; die Idee wird nicht als neu bezeichnet.","backlog":"# Backlog\n\n## Epic 1\n\n### Story 1 (mvp)\nAls Nutzer möchte ich Notizen ablegen, damit nichts verloren geht.\n\nAkzeptanzkriterien:\n- Notizen sind auffindbar."}"##;
 
     const RESPONSE_OTHER_OWNER: &str = r##"{"project_description":"# Projektbeschreibung: Shelf\n\n## Problem\nNotizen gehen verloren.\n\n## Ansatz\nEin Regal.\n\n## Beurteilung\nÖffentliche Repositories von octocat wurden geprüft; private eigene Repositories wurden nicht geprüft. Die Idee wird nicht als neu bezeichnet.","standing":"Private eigene Repositories wurden nicht geprüft; die Idee wird nicht als neu bezeichnet.","backlog":"# Backlog\n\n## Epic 1\n\n### Story 1 (mvp)\nAls Nutzer möchte ich Notizen ablegen, damit nichts verloren geht.\n\nAkzeptanzkriterien:\n- Notizen sind auffindbar."}"##;
+
+    const RESPONSE_LIVE: &str = r##"{"project_description":"# Projektbeschreibung: Shelf\n\n## Problem\nNotizen gehen verloren.\n\n## Ansatz\nEin Regal.\n\n## Beurteilung\nDas Projekt 'Regal' (https://regal.example) macht bereits dasselbe; der Name 'Shelf' ist als GitHub-Repository dgahagan/shelf, als Produkt und als Domain shelf.com vergeben; das Scannen von Barcodes ist durch ZXing abgedeckt. Die Idee wird nicht als neu bezeichnet.","standing":"Regal und dgahagan/shelf existieren bereits, der Name ist vergeben, ZXing deckt die Prämisse; die Idee wird nicht als neu bezeichnet.","backlog":"# Backlog\n\n## Epic 1\n\n### Story 1 (mvp)\nAls Nutzer möchte ich Notizen ablegen, damit nichts verloren geht.\n\nAkzeptanzkriterien:\n- Notizen sind auffindbar."}"##;
+
+    fn live_outcome() -> LiveLookOutcome {
+        LiveLookOutcome {
+            own_repositories: LookPart::Succeeded {
+                found: vec!["andre-goldmann/knowledge (private)".to_string()],
+                not_found: Vec::new(),
+                notes: Vec::new(),
+            },
+            public_projects: LookPart::Succeeded {
+                found: vec![
+                    "open-source project 'dgahagan/shelf' — Self-hosted home library catalog".to_string(),
+                    "project or product 'Regal' (https://regal.example) — catalogs home libraries".to_string(),
+                ],
+                not_found: Vec::new(),
+                notes: Vec::new(),
+            },
+            taken_names: LookPart::Succeeded {
+                found: vec![
+                    "GitHub repository 'dgahagan/shelf'".to_string(),
+                    "product name 'Shelf' in use (https://shelf.example)".to_string(),
+                    "domain 'shelf.com' resolves".to_string(),
+                ],
+                not_found: Vec::new(),
+                notes: Vec::new(),
+            },
+            covered_premises: LookPart::Succeeded {
+                found: vec![
+                    "premise 'barcode scanning' is provided by 'ZXing' (https://zxing.example)".to_string(),
+                ],
+                not_found: Vec::new(),
+                notes: Vec::new(),
+            },
+        }
+    }
+
+    #[test]
+    fn found_public_projects_taken_names_and_covered_premises_reach_the_agent() {
+        let root = scratch("live");
+        let settings = settings_for(&root);
+        let output = &settings.ideas.output_dir;
+        write_report(output, &[fixture_idea("Shelf", &["a.md"])], &[]);
+        let mut client = fresh_client(RESPONSE_LIVE);
+        let mut look = fresh_look();
+        look.outcome = live_outcome();
+        let code = run(&settings, "grok", "Shelf", "", &mut client, &mut look).unwrap();
+        assert_eq!(code, 0);
+        // A found public project, a taken GitHub repository name, a taken
+        // product name, a taken domain, and a covered premise are each part
+        // of the evidence the Agent receives.
+        let user = &client.user;
+        assert!(user.contains("project or product 'Regal' (https://regal.example)"));
+        assert!(user.contains("GitHub repository 'dgahagan/shelf'"));
+        assert!(user.contains("product name 'Shelf' in use (https://shelf.example)"));
+        assert!(user.contains("domain 'shelf.com' resolves"));
+        assert!(user.contains("premise 'barcode scanning' is provided by 'ZXing'"));
+        // The standing the Agent wrote cites the gathered evidence.
+        let memory = memory::load(output);
+        assert!(memory[0].standing.contains("dgahagan/shelf"));
+        assert!(memory[0].standing.contains("ZXing"));
+        let dir = artifacts::pair_dir(output, "Shelf");
+        assert!(artifacts::description_path(&dir).is_file());
+        assert!(artifacts::backlog_path(&dir).is_file());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_miss_is_recorded_as_not_found_for_each_kind_of_look() {
+        let root = scratch("misses");
+        let settings = settings_for(&root);
+        let output = &settings.ideas.output_dir;
+        write_report(output, &[fixture_idea("Pair Tool", &["a.md", "b.md"])], &[]);
+        let mut client = fresh_client(RESPONSE_LIVE);
+        let mut look = fresh_look();
+        let mut outcome = live_outcome();
+        outcome.public_projects = LookPart::Succeeded {
+            found: Vec::new(),
+            not_found: vec!["public projects: not found".to_string()],
+            notes: Vec::new(),
+        };
+        outcome.taken_names = LookPart::Succeeded {
+            found: Vec::new(),
+            not_found: vec![
+                "GitHub repository name 'Pair Tool': not found".to_string(),
+                "product name 'Pair Tool': not found".to_string(),
+                "domain 'pair-tool' at any ending: not found".to_string(),
+            ],
+            notes: Vec::new(),
+        };
+        outcome.covered_premises = LookPart::Succeeded {
+            found: Vec::new(),
+            not_found: vec!["covered premises: not found".to_string()],
+            notes: Vec::new(),
+        };
+        look.outcome = outcome;
+        let code = run(&settings, "grok", "Pair Tool", "", &mut client, &mut look).unwrap();
+        assert_eq!(code, 0);
+        let user = &client.user;
+        assert!(user.contains("GitHub repository name 'Pair Tool': not found"));
+        assert!(user.contains("product name 'Pair Tool': not found"));
+        assert!(user.contains("domain 'pair-tool' at any ending: not found"));
+        assert!(user.contains("covered premises: not found"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_part_that_did_not_succeed_is_named_and_the_rest_still_counts() {
+        let root = scratch("partial");
+        let settings = settings_for(&root);
+        let output = &settings.ideas.output_dir;
+        write_report(output, &[fixture_idea("Shelf", &["a.md"])], &[]);
+        let mut client = fresh_client(RESPONSE_LIVE);
+        let mut look = fresh_look();
+        let mut outcome = live_outcome();
+        outcome.covered_premises =
+            LookPart::not_succeeded("the web search exited with code 1");
+        look.outcome = outcome;
+        let code = run(&settings, "grok", "Shelf", "", &mut client, &mut look).unwrap();
+        assert_eq!(code, 0);
+        // The failed part's reason and the succeeded parts' evidence both
+        // reach the Agent, which is told to write only from that evidence.
+        assert!(client.user.contains("the web search exited with code 1"));
+        assert!(client.user.contains("not succeeded"));
+        assert!(client.user.contains("project or product 'Regal' (https://regal.example)"));
+        let normalized = client
+            .system
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(normalized.contains("citing ONLY evidence the payload shows"));
+        assert!(normalized.contains("Never call the Idea new"));
+        // Both artifacts are still written.
+        let dir = artifacts::pair_dir(output, "Shelf");
+        assert!(artifacts::description_path(&dir).is_file());
+        assert!(artifacts::backlog_path(&dir).is_file());
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn a_pass_with_no_owner_named_gathers_repositories_for_the_default_owner() {

@@ -22,6 +22,20 @@ The Python checkout stays the source of Article files until `knowledge verify` p
 - Every command accepts `--config` / `-c` (default `config/settings.yaml`).
 - Path search walks `LINKS_TO`, `RELATED_TO`, `SHARES_CONCEPT`, and `SEMANTICALLY_SIMILAR`. It stops at `traversal.max_hops` and drops a generic concept shortcut. `SEMANTICALLY_SIMILAR` stays. Agent tools in `agent` read that graph only when `features.phase4_agent_tools` is true.
 
+## Admit an Article
+
+Ask a session in this repo to carry out Markdowner. The contract is `markdowner-agent.md`. The reply is German and addresses Walle.
+
+Hand one input:
+
+- One Medium Article URL. When the URL already shows the Medium post id (the 12 hex digits in the last path segment, or after its last hyphen), an id already in the library is reported as already admitted and the browser stays closed.
+- A pasted arrival email. Each new Article records `**Quelle (E-Mail):**` as the subject and, when the paste contains a day written `D Mon YYYY`, that day in parentheses. `N days ago` stays as printed. An ideas run counts that relative day back from the email's day when the day is present (ADR-0001).
+- A link list: a named list such as `medium_links.txt`, a paste labeled `Liste:`, `Linkliste:`, or `link list:`, or a paste of only URLs (the list name is then the calendar day of the pass, `YYYY-MM-DD`). Each new Article records `**Quelle:**` and that name. `N days ago` is counted back once from the day of the pass and stored as an absolute day, such as `Dec 15, 2026` (ADR-0007).
+
+The Article library is `C:\Users\andre\workspace\medium` (`/mnt/c/Users/andre/workspace/medium` from WSL). The file name is the slugified title, a hyphen, the Medium post id, and `.md`. A pass only adds an Article whose id is absent. It leaves this reading's `articles/`, the vault, transcripts, and evaluation files unchanged.
+
+A preview (a membership wall cuts the body short), a page with no title, and a link that is not a Medium Article are skipped. Membership, upgrade, and payment controls stay unclicked. When the browser cannot be opened, the reply is `Der Browser ließ sich nicht öffnen. Es wurde nichts geschrieben.` and nothing is written. Other reply lines are `Zugelassen: …`, `Bereits zugelassen: <id>`, `Vorschau übersprungen: <url>`, `Kein Medium-Artikel: <url>`, and `Ohne Titel, nicht zugelassen: <url>`.
+
 `knowledge run` embeds each chunk with in-process MiniLM (`sentence-transformers/all-MiniLM-L6-v2`). The first run downloads the weights into the Hugging Face cache. Chunk lengths are that model's WordPiece counts, without padding. An oversized sentence is split by `julienne`'s recursive character splitter on the same separators the Python pipeline gives LangChain (`\n\n`, `\n`, `. `, space, then characters). Candidates are English noun chunks from `en_core_web_sm` 3.8.0, run in-process by `spacy-rs`, and are ranked with the same smoothed TF-IDF score. Named entities use the same labels as the Python extractor. The first run unpacks that model into `models/`. See `docs/adr/0003-in-process-minilm-and-regex-candidates.md` and `docs/adr/0004-spacy-rs-noun-chunks-and-ner.md`.
 
 ## Layout
@@ -32,6 +46,7 @@ The Python checkout stays the source of Article files until `knowledge verify` p
 | `fixtures/evals/` | The committed connection-validity benchmark, outside `articles/` |
 | `fixtures/synthetic/` | Small labeled pairs for the verifier test |
 | `src/` | The library and the `knowledge` binary |
+| `markdowner-agent.md` | The session contract for admitting an Article |
 
 `articles/`, `data/`, `vault/`, and `local-medium-out/` are gitignored. Article files are copied in only after verify passes.
 

@@ -84,6 +84,9 @@ enum Command {
         /// The name of the published Idea to write up
         #[arg(long, default_value = "")]
         idea: String,
+        /// The GitHub owner whose own repositories the live look gathers (default andre-goldmann)
+        #[arg(long, default_value = "")]
+        owner: String,
     },
 }
 
@@ -113,9 +116,11 @@ fn run(cli: Cli) -> Result<u8, String> {
             force,
             concepts,
         } => ideas_command(&settings, &agent, &after, force, &concepts),
-        Command::ProductOwner { agent, idea } => {
-            product_owner_command(&settings, &agent, &idea)
-        }
+        Command::ProductOwner {
+            agent,
+            idea,
+            owner,
+        } => product_owner_command(&settings, &agent, &idea, &owner),
     }
 }
 
@@ -239,12 +244,17 @@ fn product_owner_command(
     settings: &knowledge::Settings,
     agent: &str,
     idea: &str,
+    owner: &str,
 ) -> Result<u8, String> {
     let mut client = knowledge::ideas::LiveClient::from_settings(settings);
-    let mut live_look = knowledge::ideas::product_owner::NoLiveLook;
+    let mut live_look = knowledge::ideas::product_owner::GhLiveLook::from_settings(settings);
     knowledge::ideas::product_owner::run_pass(
         settings,
-        &knowledge::ideas::product_owner::PassRequest { agent, idea },
+        &knowledge::ideas::product_owner::PassRequest {
+            agent,
+            idea,
+            owner,
+        },
         &mut client,
         &mut live_look,
     )

@@ -24,7 +24,9 @@ Write two artifacts in German:
    look and the analyzed ideas, citing ONLY evidence the payload shows.
    Name an overlap with an analyzed idea when you find one. Name a part
    of the live look that did not succeed in the standing; the parts that
-   succeeded still count. Never call the Idea new: a live look that did not
+   succeeded still count. A note a succeeded part carries is stated in the
+   standing — for example that private own repositories were not checked.
+   Never call the Idea new: a live look that did not
    succeed cannot show that, and even a succeeded live look can miss
    something. A miss the live look recorded as not found is cited as
    not found. Name a weak standing as weak.
@@ -120,6 +122,7 @@ mod tests {
             own_repositories: LookPart::Succeeded {
                 found: vec!["repo one".into()],
                 not_found: vec!["name-taken: not found".into()],
+                notes: vec![],
             },
             public_projects: LookPart::not_succeeded("x"),
             taken_names: LookPart::not_succeeded("x"),

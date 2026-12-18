@@ -1,6 +1,7 @@
 //! The live look: the evidence the program gathers for one pass. One part
-//! either succeeded — listing what it found and what it recorded as not
-//! found — or it did not succeed, carrying the reason the standing names.
+//! either succeeded — listing what it found, what it recorded as not found,
+//! and notes naming what it could not check — or it did not succeed,
+//! carrying the reason the standing names.
 
 use serde_json::{json, Value};
 
@@ -16,6 +17,9 @@ pub enum LookPart {
     Succeeded {
         found: Vec<String>,
         not_found: Vec<String>,
+        /// What the part could not check although it succeeded — for example
+        /// that private own repositories were not checked.
+        notes: Vec<String>,
     },
     NotSucceeded {
         reason: String,
@@ -31,10 +35,15 @@ impl LookPart {
 
     pub fn to_payload(&self) -> Value {
         match self {
-            LookPart::Succeeded { found, not_found } => json!({
+            LookPart::Succeeded {
+                found,
+                not_found,
+                notes,
+            } => json!({
                 "status": "succeeded",
                 "found": found,
                 "not_found": not_found,
+                "notes": notes,
             }),
             LookPart::NotSucceeded { reason } => json!({
                 "status": "not succeeded",
@@ -89,19 +98,10 @@ impl LiveLookOutcome {
     }
 }
 
-/// The live look one pass gathers for one Idea.
+/// The live look one pass gathers for one Idea. The owner is the GitHub
+/// owner named for the pass; the pass resolves its default before this.
 pub trait LiveLook {
-    fn gather(&mut self, idea: &ReportIdea) -> LiveLookOutcome;
-}
-
-/// The live look until the pass gathers parts for real: every part is
-/// recorded as not succeeded, and the standing must name that.
-pub struct NoLiveLook;
-
-impl LiveLook for NoLiveLook {
-    fn gather(&mut self, _idea: &ReportIdea) -> LiveLookOutcome {
-        LiveLookOutcome::all_not_succeeded("this pass did not gather this part of the live look")
-    }
+    fn gather(&mut self, idea: &ReportIdea, owner: &str) -> LiveLookOutcome;
 }
 
 #[cfg(test)]
@@ -113,7 +113,8 @@ mod tests {
         let outcome = LiveLookOutcome {
             own_repositories: LookPart::Succeeded {
                 found: vec!["knowledge".to_string()],
-                not_found: vec!["taken-name".to_string()],
+                not_found: vec!["taken-name: not found".to_string()],
+                notes: vec!["private own repositories were not checked".to_string()],
             },
             public_projects: LookPart::not_succeeded("gh was missing"),
             taken_names: LookPart::not_succeeded("gh was missing"),
@@ -125,19 +126,10 @@ mod tests {
         assert!(text.contains("\"status\":\"succeeded\""));
         assert!(text.contains("\"status\":\"not succeeded\""));
         assert!(text.contains("gh was missing"));
+        assert!(text.contains("\"notes\":[\"private own repositories were not checked\"]"));
         assert_eq!(
             outcome.not_succeeded_parts(),
             vec!["public_projects", "taken_names", "covered_premises"]
         );
-    }
-
-    #[test]
-    fn no_live_look_records_every_part_as_not_succeeded() {
-        let outcome = NoLiveLook.gather(&ReportIdea {
-            name: "Shelf".into(),
-            kind: super::super::report::IdeaKind::SingleArticle,
-            section: String::new(),
-        });
-        assert!(outcome.not_succeeded_parts().len() == 4);
     }
 }

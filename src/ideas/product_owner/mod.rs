@@ -14,20 +14,28 @@ use super::client::{self, ModelClient};
 use super::history;
 
 mod artifacts;
+mod gh_live_look;
 mod live_look;
 mod memory;
 mod model;
 mod prompts;
 mod report;
 
-pub use live_look::{LiveLook, LiveLookOutcome, LookPart, NoLiveLook};
+pub use gh_live_look::{GhApi, GhLiveLook};
+pub use live_look::{LiveLook, LiveLookOutcome, LookPart};
 pub use memory::AnalyzedIdea;
 pub use report::{IdeaKind, ParsedReport, ReportIdea};
 
 pub struct PassRequest<'a> {
     pub agent: &'a str,
     pub idea: &'a str,
+    /// The GitHub owner whose own repositories the live look gathers;
+    /// empty names the default owner.
+    pub owner: &'a str,
 }
+
+/// The owner is `andre-goldmann` unless the pass names another.
+pub const DEFAULT_OWNER: &str = "andre-goldmann";
 
 const NOT_ASKED: &str = "Nothing was written and the Agent was not asked.";
 
@@ -49,8 +57,9 @@ pub fn run_pass(
     let report_text = read_report(&output_dir)?;
     let parsed = report::parse_report(&report_text);
     let idea = resolve_idea(&parsed, &output_dir, request.idea)?;
+    let owner = resolve_owner(request.owner);
     let mut analyzed = memory::load(&output_dir);
-    let look = live_look.gather(idea);
+    let look = live_look.gather(idea, &owner);
     let system = prompts::system_prompt();
     let user = prompts::user_payload(client::agent_label(&agent), idea, &look, &analyzed);
     let response = client.complete(&agent, &system, &user)?;
@@ -100,6 +109,15 @@ pub fn run_pass(
         artifacts::analyzed_path(&output_dir).display()
     );
     Ok(0)
+}
+
+fn resolve_owner(owner: &str) -> String {
+    let owner = owner.trim();
+    if owner.is_empty() {
+        DEFAULT_OWNER.to_string()
+    } else {
+        owner.to_string()
+    }
 }
 
 fn read_report(output_dir: &Path) -> Result<String, String> {
@@ -192,13 +210,16 @@ mod tests {
     struct FakeLiveLook {
         gathered: usize,
         last_name: Option<String>,
+        last_owner: Option<String>,
+        outcome: LiveLookOutcome,
     }
 
     impl LiveLook for FakeLiveLook {
-        fn gather(&mut self, idea: &ReportIdea) -> LiveLookOutcome {
+        fn gather(&mut self, idea: &ReportIdea, owner: &str) -> LiveLookOutcome {
             self.gathered += 1;
             self.last_name = Some(idea.name.clone());
-            LiveLookOutcome::all_not_succeeded("the stand-in live look did not succeed")
+            self.last_owner = Some(owner.to_string());
+            self.outcome.clone()
         }
     }
 
@@ -272,6 +293,8 @@ mod tests {
         FakeLiveLook {
             gathered: 0,
             last_name: None,
+            last_owner: None,
+            outcome: LiveLookOutcome::all_not_succeeded("the stand-in live look did not succeed"),
         }
     }
 
@@ -279,12 +302,17 @@ mod tests {
         settings: &Settings,
         agent: &str,
         idea: &str,
+        owner: &str,
         client: &mut FakeClient,
         look: &mut FakeLiveLook,
     ) -> Result<u8, String> {
         run_pass(
             settings,
-            &PassRequest { agent, idea },
+            &PassRequest {
+                agent,
+                idea,
+                owner,
+            },
             client,
             look,
         )
@@ -304,7 +332,7 @@ mod tests {
         write_report(output, &[fixture_idea("Shelf", &["a.md"])], &[]);
         let mut client = fresh_client(RESPONSE);
         let mut look = fresh_look();
-        let code = run(&settings, "grok", "Shelf", &mut client, &mut look).unwrap();
+        let code = run(&settings, "grok", "Shelf", "", &mut client, &mut look).unwrap();
         assert_eq!(code, 0);
         assert_eq!(client.calls, 1);
         assert_eq!(look.gathered, 1);
@@ -334,7 +362,7 @@ mod tests {
         write_report(output, &[fixture_idea("Pair Tool", &["a.md", "b.md"])], &[]);
         let mut client = fresh_client(RESPONSE);
         let mut look = fresh_look();
-        let code = run(&settings, "zai", "Pair Tool", &mut client, &mut look).unwrap();
+        let code = run(&settings, "zai", "Pair Tool", "", &mut client, &mut look).unwrap();
         assert_eq!(code, 0);
         assert_eq!(client.calls, 1);
         assert_eq!(client.agent, "zai");
@@ -361,7 +389,7 @@ mod tests {
         write_report(output, &[fixture_idea("Shelf", &["a.md"])], &[]);
         let mut client = fresh_client(RESPONSE);
         let mut look = fresh_look();
-        run(&settings, "grok", "Shelf", &mut client, &mut look).unwrap();
+        run(&settings, "grok", "Shelf", "", &mut client, &mut look).unwrap();
         assert_eq!(client.calls, 1);
         assert_eq!(client.agent, "grok");
         let user = &client.user;
@@ -392,14 +420,14 @@ mod tests {
         write_report(output, &[fixture_idea("Shelf", &["a.md"])], &[]);
         let mut client = fresh_client(RESPONSE);
         let mut look = fresh_look();
-        let error = run(&settings, "claude", "Shelf", &mut client, &mut look).unwrap_err();
+        let error = run(&settings, "claude", "Shelf", "", &mut client, &mut look).unwrap_err();
         assert!(error.contains("Unknown Agent 'claude'"));
         assert!(error.contains("not asked"));
         assert_eq!(client.calls, 0);
         assert_eq!(look.gathered, 0);
         assert!(!artifacts::pair_dir(output, "Shelf").exists());
         assert!(memory::load(output).is_empty());
-        let empty = run(&settings, "", "Shelf", &mut client, &mut look).unwrap_err();
+        let empty = run(&settings, "", "Shelf", "", &mut client, &mut look).unwrap_err();
         assert!(empty.contains("needs an Agent"));
         assert_eq!(client.calls, 0);
         let _ = fs::remove_dir_all(&root);
@@ -412,7 +440,7 @@ mod tests {
         let output = &settings.ideas.output_dir;
         let mut client = fresh_client(RESPONSE);
         let mut look = fresh_look();
-        let error = run(&settings, "grok", "Shelf", &mut client, &mut look).unwrap_err();
+        let error = run(&settings, "grok", "Shelf", "", &mut client, &mut look).unwrap_err();
         assert!(error.contains("No Idea report found"));
         assert!(error.contains("not asked"));
         assert_eq!(client.calls, 0);
@@ -436,7 +464,7 @@ mod tests {
         );
         let mut client = fresh_client(RESPONSE);
         let mut look = fresh_look();
-        let error = run(&settings, "grok", "Gone", &mut client, &mut look).unwrap_err();
+        let error = run(&settings, "grok", "Gone", "", &mut client, &mut look).unwrap_err();
         assert!(error.contains("under Dropped Ideas"));
         assert_eq!(client.calls, 0);
         assert!(memory::load(output).is_empty());
@@ -461,13 +489,13 @@ mod tests {
         let mut client = fresh_client(RESPONSE);
         let mut look = fresh_look();
         let history_error =
-            run(&settings, "grok", "History Only", &mut client, &mut look).unwrap_err();
+            run(&settings, "grok", "History Only", "", &mut client, &mut look).unwrap_err();
         assert!(history_error.contains("only in the Idea history"));
         assert!(history_error.contains("not asked"));
-        let unknown_error = run(&settings, "grok", "Nothing", &mut client, &mut look).unwrap_err();
+        let unknown_error = run(&settings, "grok", "Nothing", "", &mut client, &mut look).unwrap_err();
         assert!(unknown_error.contains("not a published heading"));
         assert!(unknown_error.contains("not asked"));
-        let empty_error = run(&settings, "grok", "  ", &mut client, &mut look).unwrap_err();
+        let empty_error = run(&settings, "grok", "  ", "", &mut client, &mut look).unwrap_err();
         assert!(empty_error.contains("needs an Idea"));
         assert_eq!(client.calls, 0);
         assert!(!artifacts::pair_dir(output, "Shelf").exists());
@@ -482,7 +510,7 @@ mod tests {
         write_report(output, &[fixture_idea("Shelf", &["a.md"])], &[]);
         let mut client = fresh_client(RESPONSE);
         let mut look = fresh_look();
-        let code = run(&settings, "grok", "sHELF", &mut client, &mut look).unwrap();
+        let code = run(&settings, "grok", "sHELF", "", &mut client, &mut look).unwrap();
         assert_eq!(code, 0);
         assert_eq!(look.last_name.as_deref(), Some("Shelf"));
         let dir = artifacts::pair_dir(output, "Shelf");
@@ -502,7 +530,7 @@ mod tests {
         fs::write(run_artifacts::report_path(output), report).unwrap();
         let mut client = fresh_client(RESPONSE);
         let mut look = fresh_look();
-        let code = run(&settings, "grok", "überraschung", &mut client, &mut look).unwrap();
+        let code = run(&settings, "grok", "überraschung", "", &mut client, &mut look).unwrap();
         assert_eq!(code, 0);
         assert_eq!(look.last_name.as_deref(), Some("Überraschung"));
         assert_eq!(memory::load(output)[0].name, "Überraschung");
@@ -519,7 +547,7 @@ mod tests {
         fs::write(run_artifacts::report_path(output), report).unwrap();
         let mut client = fresh_client(RESPONSE);
         let mut look = fresh_look();
-        let error = run(&settings, "grok", "Twin", &mut client, &mut look).unwrap_err();
+        let error = run(&settings, "grok", "Twin", "", &mut client, &mut look).unwrap_err();
         assert!(error.contains("more than one published heading"));
         assert_eq!(client.calls, 0);
         let _ = fs::remove_dir_all(&root);
@@ -533,7 +561,7 @@ mod tests {
         write_report(output, &[fixture_idea("Shelf", &["a.md"])], &[]);
         let mut client = fresh_client("I am afraid I cannot do that.");
         let mut look = fresh_look();
-        let error = run(&settings, "grok", "Shelf", &mut client, &mut look).unwrap_err();
+        let error = run(&settings, "grok", "Shelf", "", &mut client, &mut look).unwrap_err();
         assert!(error.contains("could not be used"));
         assert_eq!(client.calls, 1);
         assert!(!artifacts::pair_dir(output, "Shelf").exists());
@@ -556,10 +584,10 @@ mod tests {
         );
         let mut client = fresh_client(RESPONSE);
         let mut look = fresh_look();
-        run(&settings, "grok", "Shelf", &mut client, &mut look).unwrap();
+        run(&settings, "grok", "Shelf", "", &mut client, &mut look).unwrap();
         let mut client = fresh_client(RESPONSE_TWO);
         let mut look = fresh_look();
-        run(&settings, "grok", "shelf", &mut client, &mut look).unwrap();
+        run(&settings, "grok", "shelf", "", &mut client, &mut look).unwrap();
         assert_eq!(client.calls, 1);
         // The Agent was shown the prior standing of the same analyzed Idea.
         assert!(client
@@ -595,10 +623,10 @@ mod tests {
         );
         let mut client = fresh_client(RESPONSE);
         let mut look = fresh_look();
-        run(&settings, "grok", "Shelf", &mut client, &mut look).unwrap();
+        run(&settings, "grok", "Shelf", "", &mut client, &mut look).unwrap();
         let mut client = fresh_client(RESPONSE_PAIR_TOOL);
         let mut look = fresh_look();
-        run(&settings, "grok", "Pair Tool", &mut client, &mut look).unwrap();
+        run(&settings, "grok", "Pair Tool", "", &mut client, &mut look).unwrap();
         // The Agent is shown each analyzed Idea's name and standing, never
         // the other Idea's project description or backlog.
         assert!(client.user.contains("\"name\": \"Shelf\""));
@@ -628,6 +656,106 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    const RESPONSE_OWN: &str = r##"{"project_description":"# Projektbeschreibung: Shelf\n\n## Problem\nNotizen gehen verloren.\n\n## Ansatz\nEin Regal.\n\n## Beurteilung\nEigenes Repository andre-goldmann/knowledge (privat) bereits vorhanden; öffentliche Projekte wurden nicht geprüft. Die Idee wird nicht als neu bezeichnet.","standing":"Eigenes Repository geprüft, öffentliche Projekte nicht; die Idee wird nicht als neu bezeichnet.","backlog":"# Backlog\n\n## Epic 1\n\n### Story 1 (mvp)\nAls Nutzer möchte ich Notizen ablegen, damit nichts verloren geht.\n\nAkzeptanzkriterien:\n- Notizen sind auffindbar."}"##;
+
+    const RESPONSE_OTHER_OWNER: &str = r##"{"project_description":"# Projektbeschreibung: Shelf\n\n## Problem\nNotizen gehen verloren.\n\n## Ansatz\nEin Regal.\n\n## Beurteilung\nÖffentliche Repositories von octocat wurden geprüft; private eigene Repositories wurden nicht geprüft. Die Idee wird nicht als neu bezeichnet.","standing":"Private eigene Repositories wurden nicht geprüft; die Idee wird nicht als neu bezeichnet.","backlog":"# Backlog\n\n## Epic 1\n\n### Story 1 (mvp)\nAls Nutzer möchte ich Notizen ablegen, damit nichts verloren geht.\n\nAkzeptanzkriterien:\n- Notizen sind auffindbar."}"##;
+
+    #[test]
+    fn a_pass_with_no_owner_named_gathers_repositories_for_the_default_owner() {
+        let root = scratch("default-owner");
+        let settings = settings_for(&root);
+        let output = &settings.ideas.output_dir;
+        write_report(output, &[fixture_idea("Shelf", &["a.md"])], &[]);
+        let mut client = fresh_client(RESPONSE_OWN);
+        let mut look = fresh_look();
+        look.outcome.own_repositories = LookPart::Succeeded {
+            found: vec![
+                "andre-goldmann/knowledge (private)".to_string(),
+                "andre-goldmann/medium-md-knowledge-graph-rust (public)".to_string(),
+            ],
+            not_found: Vec::new(),
+            notes: Vec::new(),
+        };
+        let code = run(&settings, "grok", "Shelf", "", &mut client, &mut look).unwrap();
+        assert_eq!(code, 0);
+        assert_eq!(look.last_owner.as_deref(), Some(DEFAULT_OWNER));
+        // A private repository the credential can see is part of the evidence.
+        assert!(client.user.contains("andre-goldmann/knowledge (private)"));
+        assert!(client.user.contains("andre-goldmann/medium-md-knowledge-graph-rust (public)"));
+        // The standing cites a repository the look gathered.
+        let memory = memory::load(output);
+        assert!(memory[0].standing.contains("Eigenes Repository geprüft"));
+        // Both artifacts are still written.
+        let dir = artifacts::pair_dir(output, "Shelf");
+        assert!(artifacts::description_path(&dir).is_file());
+        assert!(artifacts::backlog_path(&dir).is_file());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_pass_that_names_another_owner_gathers_for_that_owner() {
+        let root = scratch("other-owner");
+        let settings = settings_for(&root);
+        let output = &settings.ideas.output_dir;
+        write_report(output, &[fixture_idea("Shelf", &["a.md"])], &[]);
+        let mut client = fresh_client(RESPONSE_OTHER_OWNER);
+        let mut look = fresh_look();
+        look.outcome.own_repositories = LookPart::Succeeded {
+            found: vec!["octocat/hello-world (public)".to_string()],
+            not_found: Vec::new(),
+            notes: vec!["private own repositories were not checked".to_string()],
+        };
+        let code = run(&settings, "grok", "Shelf", "octocat", &mut client, &mut look).unwrap();
+        assert_eq!(code, 0);
+        assert_eq!(look.last_owner.as_deref(), Some("octocat"));
+        assert!(client.user.contains("octocat/hello-world (public)"));
+        // The note that private repositories were not checked reaches the Agent.
+        assert!(client.user.contains("private own repositories were not checked"));
+        let memory = memory::load(output);
+        assert!(memory[0]
+            .standing
+            .contains("Private eigene Repositories wurden nicht geprüft"));
+        assert!(artifacts::backlog_path(&artifacts::pair_dir(output, "Shelf")).is_file());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_failed_part_leaves_the_succeeded_parts_counting_and_both_artifacts_written() {
+        let root = scratch("mixed");
+        let settings = settings_for(&root);
+        let output = &settings.ideas.output_dir;
+        write_report(output, &[fixture_idea("Shelf", &["a.md"])], &[]);
+        let mut client = fresh_client(RESPONSE_OWN);
+        let mut look = fresh_look();
+        // The own repositories succeeded; the other parts did not.
+        look.outcome.own_repositories = LookPart::Succeeded {
+            found: vec!["andre-goldmann/knowledge (private)".to_string()],
+            not_found: Vec::new(),
+            notes: Vec::new(),
+        };
+        look.outcome.public_projects = LookPart::not_succeeded("the gh CLI was not found");
+        let code = run(&settings, "grok", "Shelf", "", &mut client, &mut look).unwrap();
+        assert_eq!(code, 0);
+        // The succeeded part's evidence and the failed part's reason both
+        // reach the Agent, which still counts the succeeded part.
+        assert!(client.user.contains("andre-goldmann/knowledge (private)"));
+        assert!(client.user.contains("the gh CLI was not found"));
+        assert!(client.user.contains("not succeeded"));
+        // The Agent is told not to add repositories the look did not gather,
+        // and to state a note a succeeded part carries.
+        let normalized = client
+            .system
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(normalized.contains("never add a repository the live look did not gather"));
+        assert!(normalized.contains("is stated in the standing"));
+        let dir = artifacts::pair_dir(output, "Shelf");
+        assert!(artifacts::description_path(&dir).is_file());
+        assert!(artifacts::backlog_path(&dir).is_file());
+        let _ = fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn a_hand_edit_is_trusted_and_a_removed_name_stays_absent_with_its_pair() {
         let root = scratch("hand");
@@ -643,10 +771,10 @@ mod tests {
         );
         let mut client = fresh_client(RESPONSE);
         let mut look = fresh_look();
-        run(&settings, "grok", "Shelf", &mut client, &mut look).unwrap();
+        run(&settings, "grok", "Shelf", "", &mut client, &mut look).unwrap();
         let mut client = fresh_client(RESPONSE_PAIR_TOOL);
         let mut look = fresh_look();
-        run(&settings, "grok", "Pair Tool", &mut client, &mut look).unwrap();
+        run(&settings, "grok", "Pair Tool", "", &mut client, &mut look).unwrap();
         // A hand edit rewords Shelf's standing and removes Pair Tool's name.
         fs::write(
             artifacts::analyzed_path(output),
@@ -655,7 +783,7 @@ mod tests {
         .unwrap();
         let mut client = fresh_client(RESPONSE_TWO);
         let mut look = fresh_look();
-        run(&settings, "grok", "Shelf", &mut client, &mut look).unwrap();
+        run(&settings, "grok", "Shelf", "", &mut client, &mut look).unwrap();
         // The edited standing is what the Agent was shown; the removed name
         // was absent.
         assert!(client.user.contains("Hand-edited standing"));

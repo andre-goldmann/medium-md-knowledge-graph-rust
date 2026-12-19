@@ -6,7 +6,8 @@
 //! `eval` scores labeled pairs. `verify` scores the connection-validity
 //! benchmark. `ideas` asks one Agent for product Ideas from a current graph.
 //! `product-owner` takes one named Idea from the current Idea report to a
-//! project description and a backlog.
+//! project description and a backlog. `markdowner` admits new Articles from
+//! Medium mail into the Article library.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -88,6 +89,8 @@ enum Command {
         #[arg(long, default_value = "")]
         owner: String,
     },
+    /// Admit new Articles from Medium mail into the Article library
+    Markdowner,
 }
 
 fn main() -> ExitCode {
@@ -102,6 +105,9 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli) -> Result<u8, String> {
+    if matches!(cli.command, Command::Markdowner) {
+        return knowledge::markdowner::run();
+    }
     let settings = load_settings(&cli.config)?;
     match cli.command {
         Command::Verify { pairs } => verify_command(&settings, &pairs),
@@ -121,6 +127,7 @@ fn run(cli: Cli) -> Result<u8, String> {
             idea,
             owner,
         } => product_owner_command(&settings, &agent, &idea, &owner),
+        Command::Markdowner => unreachable!("markdowner returns before settings load"),
     }
 }
 

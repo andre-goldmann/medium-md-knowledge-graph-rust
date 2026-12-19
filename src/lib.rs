@@ -11,6 +11,8 @@
 //! project description and backlog, remembered as an analyzed idea, with a
 //! live look that gathers own repositories, public projects, taken names,
 //! and covered premises through the gh, host, and Grok CLIs.
+//! `knowledge markdowner` admits new Articles from Medium mail into the
+//! Article library.
 //! Path search stops at `traversal.max_hops` and drops generic concept
 //! shortcuts. Agent tools stay off until `features.phase4_agent_tools` is set.
 
@@ -25,6 +27,7 @@ pub mod eval;
 pub mod export;
 pub mod graph_store;
 pub mod ideas;
+pub mod markdowner;
 pub mod parse;
 pub mod pipeline;
 pub mod relationships;

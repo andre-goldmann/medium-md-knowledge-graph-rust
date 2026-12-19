@@ -1,14 +1,14 @@
 # Medium reading
 
-An offline reading of Medium articles saved as Markdown: a graph of articles and the concepts they share, and product ideas grounded in that graph. Markdowner admits new Articles into the Article library this reading copies from. The product owner's standing may also use a live look.
+An offline reading of Medium articles saved as Markdown: a graph of articles and the concepts they share, and product ideas grounded in that graph. Markdowner admits new Articles from Medium mail into the Article library this reading copies from. The product owner's standing may also use a live look.
 
 ## Language
 
 ### The library
 
 **Markdowner**:
-The role that admits a new Article into the Article library. A session carries the role out.
-_Avoid_: Agent, product owner
+The role that admits a new Article into the Article library from Medium mail in the Gmail account.
+_Avoid_: Agent, product owner, session
 
 **Article library**:
 The Articles Markdowner has admitted. This reading uses a copy of an Article and does not change it.
@@ -23,11 +23,11 @@ A Medium page whose body a membership wall cuts short. Markdowner does not admit
 _Avoid_: excerpt, teaser, truncated article
 
 **Arrival email**:
-The digest an Article arrived in. It has a subject and may have a calendar day. A relative publication date on that Article stays as printed and is counted back from that day only when the day is present.
-_Avoid_: Quelle, source, link list
+Mail from `noreply@medium.com` that an Article arrived in. It has a subject and may have a calendar day. A relative publication date on that Article stays as printed and is counted back from that day only when the day is present.
+_Avoid_: Quelle, source, link list, paste
 
 **Link list**:
-A named list of Article URLs. An Article admitted from one has no arrival email. A publication day the page shows, including "N days ago" counted back once from the day of the pass, is stored as an absolute day.
+A named list of Article URLs. An Article already admitted from one has no arrival email. A publication day the page shows, including "N days ago" counted back once from the day of that pass, is stored as an absolute day. Markdowner no longer admits from a link list.
 _Avoid_: digest, arrival email
 
 ### The graph

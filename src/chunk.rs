@@ -371,6 +371,39 @@ mod tests {
     }
 
     #[test]
+    fn julienne_splits_an_oversized_sentence_on_period_space_with_no_overlap() {
+        let left = (0..12)
+            .map(|index| format!("left{index}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let right = (0..12)
+            .map(|index| format!("right{index}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let text = format!("{left}. {right}");
+        let pieces = langchain_split(&text, 14, &mut whitespace_tokens);
+        assert!(pieces.len() >= 2, "{pieces:?}");
+        assert!(
+            pieces.iter().any(|piece| piece.contains("left0") && !piece.contains("right0")),
+            "{pieces:?}"
+        );
+        assert!(
+            pieces.iter().any(|piece| piece.contains("right0") && !piece.contains("left0")),
+            "{pieces:?}"
+        );
+        for pair in pieces.windows(2) {
+            let left_tokens: std::collections::BTreeSet<_> =
+                pair[0].split_whitespace().collect();
+            let right_tokens: std::collections::BTreeSet<_> =
+                pair[1].split_whitespace().collect();
+            assert!(
+                left_tokens.intersection(&right_tokens).next().is_none(),
+                "{pieces:?}"
+            );
+        }
+    }
+
+    #[test]
     fn an_oversized_sentence_stays_within_the_token_budget() {
         let sentence = (0..600)
             .map(|index| format!("token{index}"))

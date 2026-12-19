@@ -73,7 +73,7 @@ fn run_pass_locked(
     let parsed = report::parse_report(&report_text);
     let idea = resolve_idea(&parsed, &output_dir, request.idea)?;
     let owner = resolve_owner(request.owner);
-    let mut analyzed = memory::load(&output_dir);
+    let mut analyzed = memory::load(&output_dir).map_err(|err| format!("{err} {NOT_ASKED}"))?;
     let look = live_look.gather(idea, &owner);
     let system = prompts::system_prompt();
     let user = prompts::user_payload(client::agent_label(&agent), idea, &look, &analyzed);
@@ -405,7 +405,7 @@ mod tests {
         let backlog = fs::read_to_string(artifacts::backlog_path(&dir)).unwrap();
         assert!(backlog.contains("### Story 1 (mvp)"));
         assert!(backlog.contains("Als Nutzer möchte ich Notizen ablegen"));
-        let memory = memory::load(output);
+        let memory = memory::load(output).unwrap();
         assert_eq!(memory.len(), 1);
         assert_eq!(memory[0].name, "Shelf");
         assert_eq!(
@@ -431,7 +431,7 @@ mod tests {
         let dir = artifacts::pair_dir(output, "Pair Tool");
         assert!(artifacts::description_path(&dir).is_file());
         assert!(artifacts::backlog_path(&dir).is_file());
-        assert_eq!(memory::load(output).len(), 1);
+        assert_eq!(memory::load(output).unwrap().len(), 1);
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -487,7 +487,7 @@ mod tests {
         assert_eq!(client.calls, 0);
         assert_eq!(look.gathered, 0);
         assert!(!artifacts::pair_dir(output, "Shelf").exists());
-        assert!(memory::load(output).is_empty());
+        assert!(memory::load(output).unwrap().is_empty());
         let empty = run(&settings, "", "Shelf", "", &mut client, &mut look).unwrap_err();
         assert!(empty.contains("needs an Agent"));
         assert_eq!(client.calls, 0);
@@ -506,7 +506,7 @@ mod tests {
         assert!(error.contains("not asked"));
         assert_eq!(client.calls, 0);
         assert!(!output.join("analyzed").exists());
-        assert!(memory::load(output).is_empty());
+        assert!(memory::load(output).unwrap().is_empty());
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -528,7 +528,7 @@ mod tests {
         let error = run(&settings, "grok", "Gone", "", &mut client, &mut look).unwrap_err();
         assert!(error.contains("under Dropped Ideas"));
         assert_eq!(client.calls, 0);
-        assert!(memory::load(output).is_empty());
+        assert!(memory::load(output).unwrap().is_empty());
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -576,7 +576,7 @@ mod tests {
         assert_eq!(look.last_name.as_deref(), Some("Shelf"));
         let dir = artifacts::pair_dir(output, "Shelf");
         assert!(dir.join("project-description.md").is_file());
-        assert_eq!(memory::load(output)[0].name, "Shelf");
+        assert_eq!(memory::load(output).unwrap()[0].name, "Shelf");
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -594,7 +594,7 @@ mod tests {
         let code = run(&settings, "grok", "überraschung", "", &mut client, &mut look).unwrap();
         assert_eq!(code, 0);
         assert_eq!(look.last_name.as_deref(), Some("Überraschung"));
-        assert_eq!(memory::load(output)[0].name, "Überraschung");
+        assert_eq!(memory::load(output).unwrap()[0].name, "Überraschung");
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -615,6 +615,28 @@ mod tests {
     }
 
     #[test]
+    fn an_unusable_analyzed_idea_memory_writes_nothing_and_does_not_ask_the_agent() {
+        let root = scratch("unusable-memory");
+        let settings = settings_for(&root);
+        let output = &settings.ideas.output_dir;
+        write_report(output, &[fixture_idea("Shelf", &["a.md"])], &[]);
+        fs::write(output.join("analyzed-ideas.json"), "not json").unwrap();
+        let mut client = fresh_client(RESPONSE);
+        let mut look = fresh_look();
+        let error = run(&settings, "grok", "Shelf", "", &mut client, &mut look).unwrap_err();
+        assert!(error.contains("analyzed-idea memory"), "{error}");
+        assert!(error.contains("Nothing was written and the Agent was not asked"));
+        assert_eq!(client.calls, 0);
+        assert_eq!(look.gathered, 0);
+        assert_eq!(
+            fs::read_to_string(output.join("analyzed-ideas.json")).unwrap(),
+            "not json"
+        );
+        assert!(!artifacts::pair_dir(output, "Shelf").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn an_unusable_agent_response_writes_nothing() {
         let root = scratch("unusable");
         let settings = settings_for(&root);
@@ -626,7 +648,7 @@ mod tests {
         assert!(error.contains("could not be used"));
         assert_eq!(client.calls, 1);
         assert!(!artifacts::pair_dir(output, "Shelf").exists());
-        assert!(memory::load(output).is_empty());
+        assert!(memory::load(output).unwrap().is_empty());
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -669,7 +691,7 @@ mod tests {
         let mut client = fresh_client(RESPONSE_TWO);
         let mut look = fresh_look();
         run(&settings, "grok", "Shelf:", "", &mut client, &mut look).unwrap();
-        let memory = memory::load(output);
+        let memory = memory::load(output).unwrap();
         assert_eq!(memory.len(), 2);
         assert!(memory.iter().any(|entry| entry.name == "Shelf"));
         assert!(memory.iter().any(|entry| entry.name == "Shelf:"));
@@ -707,7 +729,7 @@ mod tests {
         assert!(description.contains("# Projektbeschreibung: Shelf — zweite Fassung"));
         let backlog = fs::read_to_string(artifacts::backlog_path(&dir)).unwrap();
         assert!(backlog.contains("Als Nutzer möchte ich Notizen ablegen"));
-        let memory = memory::load(output);
+        let memory = memory::load(output).unwrap();
         assert_eq!(memory.len(), 1);
         assert_eq!(memory[0].name, "Shelf");
         assert_eq!(
@@ -756,7 +778,7 @@ mod tests {
         )))
         .unwrap();
         assert!(pair_tool.contains("# Projektbeschreibung: Pair Tool"));
-        let memory = memory::load(output);
+        let memory = memory::load(output).unwrap();
         assert_eq!(memory.len(), 2);
         assert_eq!(memory[0].name, "Shelf");
         assert_eq!(memory[1].name, "Pair Tool");
@@ -826,7 +848,7 @@ mod tests {
         assert!(user.contains("domain 'shelf.com' resolves"));
         assert!(user.contains("premise 'barcode scanning' is provided by 'ZXing'"));
         // The standing the Agent wrote cites the gathered evidence.
-        let memory = memory::load(output);
+        let memory = memory::load(output).unwrap();
         assert!(memory[0].standing.contains("dgahagan/shelf"));
         assert!(memory[0].standing.contains("ZXing"));
         let dir = artifacts::pair_dir(output, "Shelf");
@@ -930,7 +952,7 @@ mod tests {
         assert!(client.user.contains("andre-goldmann/knowledge (private)"));
         assert!(client.user.contains("andre-goldmann/medium-md-knowledge-graph-rust (public)"));
         // The standing cites a repository the look gathered.
-        let memory = memory::load(output);
+        let memory = memory::load(output).unwrap();
         assert!(memory[0].standing.contains("Eigenes Repository geprüft"));
         // Both artifacts are still written.
         let dir = artifacts::pair_dir(output, "Shelf");
@@ -958,7 +980,7 @@ mod tests {
         assert!(client.user.contains("octocat/hello-world (public)"));
         // The note that private repositories were not checked reaches the Agent.
         assert!(client.user.contains("private own repositories were not checked"));
-        let memory = memory::load(output);
+        let memory = memory::load(output).unwrap();
         assert!(memory[0]
             .standing
             .contains("Private eigene Repositories wurden nicht geprüft"));
@@ -1039,7 +1061,7 @@ mod tests {
         // The removed Idea's pair remains in place.
         assert!(artifacts::description_path(&artifacts::pair_dir(output, "Pair Tool")).is_file());
         assert!(artifacts::backlog_path(&artifacts::pair_dir(output, "Pair Tool")).is_file());
-        let memory = memory::load(output);
+        let memory = memory::load(output).unwrap();
         assert_eq!(memory.len(), 1);
         assert_eq!(memory[0].name, "Shelf");
         assert_eq!(

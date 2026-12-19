@@ -1,14 +1,22 @@
 # Medium reading
 
-An offline reading of Medium articles saved as Markdown: a graph of articles and the concepts they share, and product ideas grounded in that graph. Markdowner admits new Articles from Medium mail into the Article library this reading copies from. The product owner's standing may also use a live look.
+An offline reading of Medium articles saved as Markdown: a graph of articles and the concepts they share, and product ideas grounded in that graph. Markdowner admits new Articles from Medium mail in each mail account into the Article library this reading copies from, and opens every Article link with the opening account. The product owner's standing may also use a live look.
 
 ## Language
 
 ### The library
 
 **Markdowner**:
-The role that admits a new Article into the Article library from Medium mail in the Gmail account.
-_Avoid_: Agent, product owner, session
+The role that admits a new Article into the Article library from Medium mail in each mail account. It opens every Article link with the opening account.
+_Avoid_: session
+
+**Mail account**:
+A Gmail inbox Markdowner reads Medium mail from. Each mail account belongs to its own Medium account. Markdowner reads two.
+_Avoid_: Gmail account, Google account, first account, second account
+
+**Opening account**:
+The Google identity of the one Medium session that opens every Article link. It is the first Google account, and that Medium session holds the membership.
+_Avoid_: Gmail account, first account, Medium account
 
 **Article library**:
 The Articles Markdowner has admitted. This reading uses a copy of an Article and does not change it.
@@ -23,12 +31,12 @@ A Medium page whose body a membership wall cuts short. Markdowner does not admit
 _Avoid_: excerpt, teaser, truncated article
 
 **Arrival email**:
-Mail from `noreply@medium.com` that an Article arrived in. It has a subject and may have a calendar day. A relative publication date on that Article stays as printed and is counted back from that day only when the day is present.
-_Avoid_: Quelle, source, link list, paste
+Mail from `noreply@medium.com` in a mail account that an Article arrived in. It has a subject and may have a calendar day. A relative publication date on that Article stays as printed and is counted back from that day only when the day is present.
+_Avoid_: Quelle, source, paste
 
 **Link list**:
 A named list of Article URLs. An Article already admitted from one has no arrival email. A publication day the page shows, including "N days ago" counted back once from the day of that pass, is stored as an absolute day. Markdowner no longer admits from a link list.
-_Avoid_: digest, arrival email
+_Avoid_: digest
 
 ### The graph
 
@@ -42,7 +50,7 @@ _Avoid_: Veröffentlicht, timestamp
 
 **Concept**:
 A canonical name from the controlled vocabulary for something Articles mention, such as a technology or a design approach, together with its aliases.
-_Avoid_: topic, idea, keyword, tag, candidate
+_Avoid_: topic, keyword, tag
 
 **Generic concept**:
 A Concept that appears in more than half of the Articles.
@@ -50,11 +58,15 @@ _Avoid_: stop concept, broad concept, stop-word
 
 **Candidate**:
 A noun phrase discovered in Article text that is not in the Concept vocabulary.
-_Avoid_: concept, topic
+_Avoid_: topic
 
 **Related-article report**:
 The ranked, evidence-cited account of which other Articles connect to one Article, and why.
-_Avoid_: idea report, report
+_Avoid_: report
+
+**Obsidian vault**:
+The exported vault of Article notes, Concept pages, and graph data that Obsidian opens.
+_Avoid_: exported folder
 
 ### Ideas
 
@@ -63,20 +75,20 @@ The hosted service asked to propose Ideas for one run. It is either z.ai or Grok
 _Avoid_: model, endpoint, provider, Ollama, LM Studio
 
 **Idea**:
-A proposed new project, SaaS, feature, or MCP server, grounded in one or more Articles that were read. The proposal is its solution, monetization, target group, MVP scope, and effort. The Articles, Mentioned projects, and evidence it cites come from the graph.
-_Avoid_: concept, topic, article, mentioned project
+A proposed new project, SaaS, feature, or MCP server, grounded in one or more Articles that were read. The proposal is its solution, monetization, target group, MVP scope, effort, and a rating from 1 to 5. A run ranks Ideas by that rating and keeps the highest-rated Ideas up to its limit. The Articles, Mentioned projects, and evidence it cites come from the graph.
+_Avoid_: topic
 
 **Mentioned project**:
 A project, repository, tool, framework, or MCP server named in an Article. It may be a building block of an Idea, and a repository link on it is a URL written in that Article.
-_Avoid_: idea, concept
+_Avoid_: building block
 
 **Article brief**:
 The stored reading of one Article: a paraphrase, the problem, the approach, and its Mentioned projects. The Agent writes it from the Article, and a later run uses it in place of the file.
-_Avoid_: summary, excerpt, article
+_Avoid_: summary, excerpt
 
 **Idea history**:
 The set of Idea names and short pitches already proposed. Both Agents share the one set.
-_Avoid_: idea report
+_Avoid_: previous ideas
 
 **Single-article Idea**:
 An Idea grounded in exactly one Article.
@@ -92,11 +104,11 @@ _Avoid_: stack match, framework coincidence
 
 **Idea report**:
 The human-readable account of the Ideas proposed in one run. It names the Agent that was asked, once.
-_Avoid_: related-article report, report
+_Avoid_: report
 
 **Product owner**:
 The role that takes one Idea named under the current Idea report's Ideas heading — a Single-article Idea or a Combination — gathers the live look and the own repositories, and asks an Agent for that Idea's project description and backlog.
-_Avoid_: Agent, prototyper
+_Avoid_: prototyper
 
 **Project description**:
 The German account of one Idea as a project: the problem, the approach, and its standing, including when that standing is weak.
@@ -108,27 +120,27 @@ _Avoid_: rating, score, verdict
 
 **Live look**:
 The evidence the program gathers for one pass: own repositories, public projects, taken names, and covered premises.
-_Avoid_: standing, rating
+_Avoid_: rating
 
 **Own repository**:
 A repository under the GitHub owner named for the pass. That owner is andre-goldmann unless the pass names another. A private repository counts when the credential can see it. When it cannot, the standing says private own repositories were not checked.
-_Avoid_: mentioned project, public project
+_Avoid_: repository
 
 **Public project**:
 A commercial or open-source project or product the live look finds that already does what the Idea proposes.
-_Avoid_: mentioned project, analyzed idea, own repository
+_Avoid_: competing product
 
 **Taken name**:
 The Idea's name already in use as a GitHub repository name, a product name, or a domain the live look finds to be that name. Any domain ending counts. A miss is recorded as not found.
-_Avoid_: idea, analyzed idea
+_Avoid_: name collision
 
 **Covered premise**:
 A technical premise of the Idea that the live look finds already provided by an official standard or by a tool. A miss is recorded as not found.
-_Avoid_: public project, taken name
+_Avoid_: existing tool
 
 **Analyzed idea**:
 An Idea that already has a project description and a backlog, remembered by its name and its one current standing, which a person may edit and the next pass trusts. A later pass on the same Idea replaces the pair and updates the standing; a later pass on a different Idea cites an overlap and still writes its own pair.
-_Avoid_: idea history, idea report
+_Avoid_: written-up idea
 
 **Backlog**:
 The German work for the project in one project description: three epics and eighteen stories. Stories 1–11 are the MVP. Stories 12–18 are the later expansion. Each story is „Als … möchte ich …, damit …“ and has acceptance criteria.

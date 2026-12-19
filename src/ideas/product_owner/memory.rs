@@ -2,14 +2,15 @@
 //! standing, which a person may edit by hand and the next pass trusts.
 
 use std::fs::{self, OpenOptions};
-use std::path::Path;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
 use serde_json::{json, Value};
 
 use super::artifacts;
-use crate::ideas::artifacts::{read_json, write_json};
+use crate::ideas::artifacts::write_json;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AnalyzedIdea {
@@ -19,12 +20,15 @@ pub struct AnalyzedIdea {
     pub artifact_dir: Option<String>,
 }
 
-pub fn load(output_dir: &Path) -> Vec<AnalyzedIdea> {
-    let Some(payload) = read_json(&artifacts::analyzed_path(output_dir)) else {
-        return Vec::new();
-    };
+pub fn load(output_dir: &Path) -> Result<Vec<AnalyzedIdea>, String> {
+    let path = artifacts::analyzed_path(output_dir);
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let text = fs::read_to_string(&path).map_err(|_| unusable_memory())?;
+    let payload: Value = serde_json::from_str(&text).map_err(|_| unusable_memory())?;
     let Some(items) = payload.get("ideas").and_then(Value::as_array) else {
-        return Vec::new();
+        return Err(unusable_memory());
     };
     let mut entries = Vec::new();
     for raw in items {
@@ -51,7 +55,11 @@ pub fn load(output_dir: &Path) -> Vec<AnalyzedIdea> {
                 .map(str::to_string),
         });
     }
-    entries
+    Ok(entries)
+}
+
+fn unusable_memory() -> String {
+    "The analyzed-idea memory exists and cannot be trusted.".to_string()
 }
 
 pub fn store(output_dir: &Path, ideas: &[AnalyzedIdea]) -> Result<(), String> {
@@ -111,11 +119,16 @@ pub fn with_output_lock<T>(
             .create_new(true)
             .open(&lock_path)
         {
-            Ok(lock) => {
-                acquired = Some(lock);
+            Ok(mut lock) => {
+                let _ = write!(lock, "{}", std::process::id());
+                acquired = Some(LockGuard { path: lock_path.clone() });
                 break;
             }
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                if lock_is_stale(&lock_path) {
+                    let _ = fs::remove_file(&lock_path);
+                    continue;
+                }
                 thread::sleep(Duration::from_millis(50));
             }
             Err(err) => {
@@ -123,13 +136,29 @@ pub fn with_output_lock<T>(
             }
         }
     }
-    let Some(lock) = acquired else {
+    let Some(_guard) = acquired else {
         return Err("the analyzed-idea memory is locked by another pass".to_string());
     };
-    let result = work();
-    drop(lock);
-    let _ = fs::remove_file(&lock_path);
-    result
+    work()
+}
+
+struct LockGuard {
+    path: PathBuf,
+}
+
+impl Drop for LockGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+fn lock_is_stale(path: &Path) -> bool {
+    let pid = fs::read_to_string(path).unwrap_or_default();
+    let pid = pid.trim();
+    if pid.is_empty() {
+        return true;
+    }
+    !Path::new(&format!("/proc/{pid}")).exists()
 }
 
 #[cfg(test)]
@@ -160,23 +189,55 @@ mod tests {
         assert_eq!(ideas[2].standing, "standing five");
         assert!(ideas.iter().any(|entry| entry.name.eq_ignore_ascii_case("SHELF")));
         store(&root, &ideas).unwrap();
-        let loaded = load(&root);
+        let loaded = load(&root).unwrap();
         assert_eq!(loaded, ideas);
         let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn a_missing_or_unusable_file_reads_as_no_analyzed_ideas() {
+    fn a_missing_file_reads_as_no_analyzed_ideas() {
         let root = scratch("missing");
-        assert!(load(&root).is_empty());
+        assert!(load(&root).unwrap().is_empty());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_unusable_file_is_not_read_as_empty() {
+        let root = scratch("unusable");
         fs::write(root.join("analyzed-ideas.json"), "not json").unwrap();
-        assert!(load(&root).is_empty());
+        let error = load(&root).unwrap_err();
+        assert!(error.contains("analyzed-idea memory"), "{error}");
+        assert_eq!(
+            fs::read_to_string(root.join("analyzed-ideas.json")).unwrap(),
+            "not json"
+        );
         fs::write(
             root.join("analyzed-ideas.json"),
             "{\"ideas\": [{\"name\": \"\"}, {\"standing\": \"s\"}]}",
         )
         .unwrap();
-        assert!(load(&root).is_empty());
+        assert!(load(&root).is_ok());
+        fs::write(root.join("analyzed-ideas.json"), "{\"standings\": []}").unwrap();
+        assert!(load(&root).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_stale_lock_does_not_block_the_next_pass() {
+        let root = scratch("stale-lock");
+        fs::write(root.join(".analyzed-ideas.lock"), "999999").unwrap();
+        let ran = with_output_lock(&root, || Ok(7)).unwrap();
+        assert_eq!(ran, 7);
+        assert!(!root.join(".analyzed-ideas.lock").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_failed_pass_releases_the_lock() {
+        let root = scratch("failed-lock");
+        let error = with_output_lock(&root, || Err::<(), _>("pass failed".into())).unwrap_err();
+        assert_eq!(error, "pass failed");
+        assert!(!root.join(".analyzed-ideas.lock").exists());
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -205,7 +266,7 @@ mod tests {
             "{\"ideas\":[{\"name\":\"Kept\",\"standing\":\"hand-edited standing\"}]}",
         )
         .unwrap();
-        let loaded = load(&root);
+        let loaded = load(&root).unwrap();
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].name, "Kept");
         assert_eq!(loaded[0].standing, "hand-edited standing");

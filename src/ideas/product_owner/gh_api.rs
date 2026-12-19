@@ -161,10 +161,14 @@ fn encode_query(value: &str) -> String {
 
 /// Keeps only repositories whose `full_name` is `owner/name`.
 fn repos_owned_by(repos: &[Repo], owner: &str) -> Vec<Repo> {
-    let prefix = format!("{owner}/");
     repos
         .iter()
-        .filter(|repo| repo.full_name.starts_with(&prefix))
+        .filter(|repo| {
+            repo.full_name
+                .split_once('/')
+                .map(|(login, _)| login.eq_ignore_ascii_case(owner))
+                .unwrap_or(false)
+        })
         .cloned()
         .collect()
 }
@@ -239,6 +243,14 @@ mod tests {
         assert_eq!(owned.len(), 2);
         assert!(owned.iter().all(|r| r.full_name.starts_with("alice/")));
         assert!(!owned.iter().any(|r| r.full_name == "org/other"));
+    }
+
+    #[test]
+    fn repos_owned_by_matches_the_owner_regardless_of_casing() {
+        let repos = parse_repos("OctoCat/owned\tpublic\t\nOctoCat/second\tprivate\t\n");
+        let owned = repos_owned_by(&repos, "octocat");
+        assert_eq!(owned.len(), 2);
+        assert!(owned.iter().any(|repo| repo.full_name == "OctoCat/owned"));
     }
 
     #[test]

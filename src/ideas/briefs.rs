@@ -24,7 +24,9 @@ pub struct ArticleBrief {
 
 impl ArticleBrief {
     fn usable_for(&self, content_hash: &str, language: &str) -> bool {
-        self.content_hash == content_hash && self.language == language
+        self.content_hash == content_hash
+            && self.language == language
+            && !self.paraphrase.trim().is_empty()
     }
 
     fn to_payload(&self) -> Value {
@@ -217,6 +219,14 @@ fn parse_briefs(
         if !full_text_paths.contains(path) {
             continue;
         }
+        let paraphrase = raw
+            .get("paraphrase")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        if paraphrase.trim().is_empty() {
+            continue;
+        }
         result.insert(
             path.to_string(),
             ArticleBrief {
@@ -224,11 +234,7 @@ fn parse_briefs(
                 content_hash: article_hashes.get(path).cloned().unwrap_or_default(),
                 language: language.to_string(),
                 title: titles.get(path).cloned().unwrap_or_default(),
-                paraphrase: raw
-                    .get("paraphrase")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string(),
+                paraphrase,
                 problem: raw.get("problem").and_then(Value::as_str).unwrap_or("").to_string(),
                 approach: raw.get("approach").and_then(Value::as_str).unwrap_or("").to_string(),
                 mentioned_projects: raw
@@ -240,4 +246,106 @@ fn parse_briefs(
         );
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!("kg-briefs-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    fn hashes() -> BTreeMap<String, String> {
+        BTreeMap::from([("notes.md".into(), "hash-1".into())])
+    }
+
+    fn titles() -> BTreeMap<String, String> {
+        BTreeMap::from([("notes.md".into(), "Notes".into())])
+    }
+
+    #[test]
+    fn a_blank_paraphrase_is_not_used_in_place_of_the_article() {
+        let root = scratch("blank");
+        let articles = root.join("articles");
+        let output = root.join("out");
+        fs::create_dir_all(&articles).unwrap();
+        fs::create_dir_all(&output).unwrap();
+        fs::write(articles.join("notes.md"), "# Notes\n\nFull article text.\n").unwrap();
+        fs::write(
+            artifacts::briefs_path(&output),
+            r#"{"briefs":{"notes.md":{"path":"notes.md","content_hash":"hash-1","language":"en","title":"Notes","paraphrase":"","problem":"Lost","approach":"Link","mentioned_projects":[]}}}"#,
+        )
+        .unwrap();
+        let payload = prepare_article_payload(
+            &output,
+            &articles,
+            &hashes(),
+            &titles(),
+            &BTreeSet::new(),
+            "en",
+            None,
+        )
+        .unwrap();
+        assert!(payload.full_text_paths.contains("notes.md"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_returned_blank_paraphrase_is_not_kept() {
+        let root = scratch("returned-blank");
+        let output = root.join("out");
+        fs::create_dir_all(&output).unwrap();
+        let raw = serde_json::json!([{
+            "path": "notes.md",
+            "paraphrase": "  ",
+            "problem": "Lost",
+            "approach": "Link",
+            "mentioned_projects": []
+        }]);
+        commit_briefs(
+            &output,
+            Some(&raw),
+            &BTreeSet::from(["notes.md".into()]),
+            &hashes(),
+            &titles(),
+            "en",
+            &BTreeSet::from(["notes.md".into()]),
+        )
+        .unwrap();
+        let stored = load_briefs(&output);
+        assert!(!stored.contains_key("notes.md"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_brief_with_a_paraphrase_is_reused() {
+        let root = scratch("kept");
+        let articles = root.join("articles");
+        let output = root.join("out");
+        fs::create_dir_all(&articles).unwrap();
+        fs::create_dir_all(&output).unwrap();
+        fs::write(articles.join("notes.md"), "# Notes\n\nFull article text.\n").unwrap();
+        fs::write(
+            artifacts::briefs_path(&output),
+            r#"{"briefs":{"notes.md":{"path":"notes.md","content_hash":"hash-1","language":"en","title":"Notes","paraphrase":"A note about a tool.","problem":"Lost","approach":"Link","mentioned_projects":[]}}}"#,
+        )
+        .unwrap();
+        let payload = prepare_article_payload(
+            &output,
+            &articles,
+            &hashes(),
+            &titles(),
+            &BTreeSet::new(),
+            "en",
+            None,
+        )
+        .unwrap();
+        assert!(!payload.full_text_paths.contains("notes.md"));
+        let _ = fs::remove_dir_all(&root);
+    }
 }

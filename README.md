@@ -15,17 +15,17 @@ The Python checkout stays the source of Article files until `knowledge verify` p
 - `knowledge search <query>` runs the FTS index over articles, chunks, and concepts and prints JSON. `--limit` is the maximum hits per category (default 10).
 - `knowledge eval --pairs <file>` scores labeled pairs on stored `RELATED_TO` edges: precision, recall, and evidence quality. The default file is `fixtures/evals/labeled-pairs.yaml`.
 - `knowledge verify --pairs <file>` scores a connection-validity benchmark against a SQLite graph. The read is read-only. The default file is `fixtures/evals/connection-validity.pairs.jsonl`.
-- `knowledge ideas` proposes product Ideas from a current graph. `--agent` is `zai` or `grok` and is required. `--after` keeps Articles published on or after that day (default 1 January 2026). `--concept` is repeatable and restricts the Articles that ground Ideas. `--force` asks the Agent again when nothing is stale. The run refuses when the graph is missing or stale and writes `local-medium-out/`.
+- `knowledge ideas` proposes product Ideas from a current graph. `--agent` is `zai` or `grok` and is required. `--after` keeps Articles published on or after that day (default 1 January 2026). `--concept` is repeatable and restricts the Articles that ground Ideas. `--force` asks the Agent again when nothing is stale. The run refuses when the graph is missing or stale and writes `local-medium-out/`. Each Idea carries a rating from 1 to 5. The run ranks Ideas by that rating and keeps the highest-rated Ideas up to `ideas.max_ideas`. See `docs/adr/0010-ideas-carry-a-rating-used-to-rank-and-cap-a-run.md`.
 - `knowledge product-owner` turns one published Idea into a German project description and backlog. Run `knowledge ideas` first: the pass needs the current Idea report. `--agent` is `zai` or `grok` and is required; `--idea` names one heading under that report's Ideas heading — a Single-article Idea or a Combination — matched case-insensitively against exactly one published heading. The pass asks that Agent once and writes the pair to `local-medium-out/analyzed/<slug>/project-description.md` (problem, approach, standing) and `local-medium-out/analyzed/<slug>/backlog.md` (3 epics, 18 stories, stories 1–11 the MVP, each story „Als … möchte ich …, damit …“ with acceptance criteria). It refuses an unknown Agent, a missing Idea report, a dropped name, or a name that is not a published heading (including a name that exists only in Idea history), writes nothing, and does not ask the Agent; it never creates a repository.
 - Each written-up Idea is remembered in `local-medium-out/analyzed-ideas.json` by name and standing. A later pass on the same Idea replaces only that pair and updates its one standing; a pass on a different Idea leaves the earlier pair in place. The Agent is shown the analyzed ideas by name and standing only, never another Idea's documents, and cites an overlap when it finds one. The memory can be edited by hand: a reworded standing is what the next pass shows the Agent, and a removed name stays absent while that Idea's pair remains on disk.
 - Before the Agent is asked, the live look gathers four parts through the installed CLIs and hands every find and miss to the Agent as evidence: own repositories for the GitHub owner named with `--owner` (default `andre-goldmann`; the own account's private repositories count when the credential can see them, another owner's public repositories carry the note that private own repositories were not checked), public projects (GitHub repository search plus a web search driven through the Grok CLI's web tools), taken names (GitHub repository names, product names from the web search, and domains probed with `host` at ten endings), and covered premises (from the web search). `gh` must be installed and signed in for the GitHub parts, and the Grok CLI for the web search; a failed part is named in the standing while the parts that succeeded still count and both artifacts are still written. A miss is recorded as not found, a sub-lookup that fails becomes a note, and the standing cites only evidence the look gathered — it never calls the Idea new.
-- `knowledge markdowner` admits new Articles from `noreply@medium.com` mail in the Gmail account. It reads that mail over IMAP, opens each Medium Article link in Playwright Chromium, and writes Markdown to `C:\Users\andre\workspace\medium`. Images, stylesheets, and other non-article URLs stay closed. The Gmail app password stays in `C:\Users\andre\.medium-md\gmail.env`. A Medium post id already in the library stays unchanged. The run does not copy Articles into `articles/` and does not start `knowledge run`. See `markdowner-agent.md` and `docs/adr/0008-markdowner-reads-medium-mail-daily.md`.
+- `knowledge markdowner` admits new Articles from `noreply@medium.com` mail in two mail accounts. It reads each inbox over IMAP, opens every Medium Article link with the opening account in Playwright Chromium, and writes Markdown to `C:\Users\andre\workspace\medium`. Images, stylesheets, and other non-article URLs stay closed. The first mail account's app password stays in `C:\Users\andre\.medium-md\gmail.env`; the second uses `gmail-2.env`. A Medium post id already in the library stays unchanged. The run does not copy Articles into `articles/` and does not start `knowledge run`. See `markdowner-agent.md`, `docs/adr/0008-markdowner-reads-medium-mail-daily.md`, and `docs/adr/0009-markdowner-reads-two-mail-accounts.md`.
 - Every command accepts `--config` / `-c` (default `config/settings.yaml`). `knowledge markdowner` does not read that file.
-- Path search walks `LINKS_TO`, `RELATED_TO`, `SHARES_CONCEPT`, and `SEMANTICALLY_SIMILAR`. It stops at `traversal.max_hops` and drops a generic concept shortcut. `SEMANTICALLY_SIMILAR` stays. Agent tools in `agent` read that graph only when `features.phase4_agent_tools` is true.
+- Path search walks `LINKS_TO`, `RELATED_TO`, `SHARES_CONCEPT`, and `SEMANTICALLY_SIMILAR`. It stops at `traversal.max_hops` and drops a Generic concept shortcut: a Concept that appears in more than half of the Articles. `SEMANTICALLY_SIMILAR` stays. Agent tools in `agent` read that graph only when `features.phase4_agent_tools` is true.
 
 ## Admit an Article
 
-Create `C:\Users\andre\.medium-md\gmail.env` with `GMAIL_ADDRESS` and a Gmail app password in `GMAIL_APP_PASSWORD`. From WSL, in this repository, install the browser helper once:
+Create `C:\Users\andre\.medium-md\gmail.env` and `C:\Users\andre\.medium-md\gmail-2.env`, each with `GMAIL_ADDRESS` and a Gmail app password in `GMAIL_APP_PASSWORD`. A missing secret stops the run. From WSL, in this repository, install the browser helper once:
 
 ```bash
 npm install --prefix markdowner
@@ -37,11 +37,11 @@ Then start the first run in a terminal:
 cargo run -- markdowner
 ```
 
-If Chromium asks for the Medium sign-in, finish Sign in with Google in that window. Later runs reuse `/home/soulsaver/.medium-md/chrome-profile`. After that first sign-in, Windows Task Scheduler can start the same command every day at 10:00 Europe/Berlin.
+If Chromium asks for the Medium sign-in, finish Sign in with Google as the opening account in that window. Later runs reuse `/home/soulsaver/.medium-md/chrome-profile` and do not sign Medium in as the second mail account. After that first sign-in, Windows Task Scheduler can start the same command every day at 10:00 Europe/Berlin. The first run against mail account two reads every Medium email in that inbox; later runs use `last-success-2`.
 
 The Article library is `C:\Users\andre\workspace\medium` (`/mnt/c/Users/andre/workspace/medium` from WSL). The file name is the slugified title, a hyphen, the Medium post id, and `.md`. A run only adds an Article whose id is absent. It leaves this reading's `articles/`, the vault, transcripts, and evaluation files unchanged.
 
-A preview, a page with no title, and a link that is not a Medium Article are skipped. Images, stylesheets, profile pages, and Medium policy pages are not opened. The log lines are English: `Admitted: …`, `Already admitted: <id>`, `Preview skipped: <url>`, `Not a Medium Article: <url>`, `Untitled, not admitted: <url>`, and `Failed: <url>`.
+A preview, a page with no title, a link that is not a Medium Article, and a page the opening account cannot read are skipped. A preview is a page whose body a membership wall cuts short. Images, stylesheets, profile pages, and Medium policy pages are not opened. The log lines are English: `Admitted: …`, `Already admitted: <id>`, `Preview skipped: <url>`, `Not a Medium Article: <url>`, `Untitled, not admitted: <url>`, and `Failed: <url>`.
 
 `knowledge run` embeds each chunk with in-process MiniLM (`sentence-transformers/all-MiniLM-L6-v2`). The first run downloads the weights into the Hugging Face cache. Chunk lengths are that model's WordPiece counts, without padding. An oversized sentence is split by `julienne`'s recursive character splitter on the same separators the Python pipeline gives LangChain (`\n\n`, `\n`, `. `, space, then characters). Candidates are English noun chunks from `en_core_web_sm` 3.8.0, run in-process by `spacy-rs`, and are ranked with the same smoothed TF-IDF score. Named entities use the same labels as the Python extractor. The first run unpacks that model into `models/`. See `docs/adr/0003-in-process-minilm-and-regex-candidates.md` and `docs/adr/0004-spacy-rs-noun-chunks-and-ner.md`.
 
@@ -55,6 +55,7 @@ A preview, a page with no title, and a link that is not a Medium Article are ski
 | `src/` | The library and the `knowledge` binary |
 | `markdowner-agent.md` | The `knowledge markdowner` contract for admitting an Article |
 | `markdowner/` | The Playwright helper that opens Medium pages |
+| `docs/product-owner-agent.md` | The product owner pass in German, for a session that carries out that role |
 
 `articles/`, `data/`, `vault/`, and `local-medium-out/` are gitignored. Article files are copied in only after verify passes.
 
@@ -62,6 +63,7 @@ A preview, a page with no title, and a link that is not a Medium Article are ski
 
 ```bash
 cargo test
+node --test markdowner/browser.test.mjs
 cargo run -- run
 cargo run -- run --force
 cargo run -- export

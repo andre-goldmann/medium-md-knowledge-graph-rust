@@ -9,7 +9,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use rusqlite::{params_from_iter, Connection};
 use serde_json::{json, Value};
 
-use crate::relationships::{EXPLICIT_LINK, RELATED_TO, SEMANTICALLY_SIMILAR, SHARES_CONCEPT};
+use crate::relationships::{
+    is_generic_concept, EXPLICIT_LINK, RELATED_TO, SEMANTICALLY_SIMILAR, SHARES_CONCEPT,
+};
 use crate::settings::TraversalSettings;
 use crate::storage::{self, RelationshipRow};
 
@@ -39,12 +41,15 @@ pub struct PathResult {
 
 pub fn build_article_graph(
     conn: &Connection,
-    max_concept_degree: i64,
+    generic_df_ratio: f64,
 ) -> Result<ArticleGraph, String> {
+    let total_articles = storage::list_article_paths(conn)?.len();
     let degrees = concept_article_degrees(conn)?;
     let generic_ids: Vec<i64> = degrees
         .into_iter()
-        .filter(|(_, degree)| *degree > max_concept_degree)
+        .filter(|(_, degree)| {
+            is_generic_concept(*degree as usize, total_articles, generic_df_ratio)
+        })
         .map(|(id, _)| id)
         .collect();
     let generic_names = concept_names(conn, &generic_ids)?;
@@ -81,8 +86,9 @@ pub fn find_path(
     source_id: i64,
     target_id: i64,
     settings: &TraversalSettings,
+    generic_df_ratio: f64,
 ) -> Result<Option<PathResult>, String> {
-    let graph = build_article_graph(conn, settings.max_concept_degree)?;
+    let graph = build_article_graph(conn, generic_df_ratio)?;
     Ok(shortest_path(&graph, source_id, target_id, settings.max_hops))
 }
 
@@ -304,23 +310,48 @@ mod tests {
         let evidence = r#"[{"type":"SEMANTIC_SIMILARITY","score":0.9}]"#;
         insert_relationship(&conn, a, b, RELATED_TO, evidence);
         insert_relationship(&conn, b, c, RELATED_TO, evidence);
-        let open = TraversalSettings {
-            max_hops: 4,
-            max_concept_degree: 50,
-        };
-        let result = find_path(&conn, a, c, &open).unwrap().unwrap();
+        let open = TraversalSettings { max_hops: 4 };
+        let result = find_path(&conn, a, c, &open, 0.5).unwrap().unwrap();
         assert_eq!(result.nodes, vec![a, b, c]);
         assert_eq!(result.length, 2);
         assert!(result.length <= open.max_hops as usize);
         let tight = TraversalSettings {
             max_hops: result.length as i64 - 1,
-            max_concept_degree: 50,
         };
-        assert!(find_path(&conn, a, c, &tight).unwrap().is_none());
-        let same = find_path(&conn, a, a, &tight).unwrap().unwrap();
+        assert!(find_path(&conn, a, c, &tight, 0.5).unwrap().is_none());
+        let same = find_path(&conn, a, a, &tight, 0.5).unwrap().unwrap();
         assert_eq!(same.nodes, vec![a]);
         assert_eq!(same.length, 0);
-        assert!(find_path(&conn, a, 99, &open).unwrap().is_none());
+        assert!(find_path(&conn, a, 99, &open, 0.5).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_concept_in_more_than_half_the_articles_is_a_generic_shortcut() {
+        let conn = connect_memory().unwrap();
+        let a = insert_article(&conn, "a.md", "A");
+        let b = insert_article(&conn, "b.md", "B");
+        let c = insert_article(&conn, "c.md", "C");
+        conn.execute(
+            "INSERT INTO concepts (name, category, status, created_at)
+             VALUES ('Broad', 'topic', 'approved', 't')",
+            [],
+        )
+        .unwrap();
+        let concept_id = conn.last_insert_rowid();
+        for article_id in [a, b] {
+            conn.execute(
+                "INSERT INTO article_concepts
+                    (article_id, concept_id, method, processing_version)
+                 VALUES (?1, ?2, 'frontmatter_tag', 'v1')",
+                params![article_id, concept_id],
+            )
+            .unwrap();
+        }
+        let shared = r#"[{"type":"SHARED_CONCEPT","concept":"Broad"}]"#;
+        insert_relationship(&conn, a, b, SHARES_CONCEPT, shared);
+        let graph = build_article_graph(&conn, 0.5).unwrap();
+        assert!(!graph.edges.contains_key(&edge_key(a, b)));
+        let _ = c;
     }
 
     #[test]
@@ -354,7 +385,7 @@ mod tests {
         insert_relationship(&conn, b, c, RELATED_TO, shared);
         insert_relationship(&conn, a, b, RELATED_TO, shared_and_semantic);
 
-        let graph = build_article_graph(&conn, 0).unwrap();
+        let graph = build_article_graph(&conn, 0.5).unwrap();
         assert!(graph.edges.contains_key(&edge_key(a, c)));
         assert!(graph.edges.contains_key(&edge_key(a, b)));
         assert!(!graph.edges.contains_key(&edge_key(b, c)));

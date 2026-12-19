@@ -19,3 +19,4 @@ Markdowner admits Articles from mail sent by `noreply@medium.com` in the Gmail a
 - An arrival-email Article still keeps a relative publication day as printed (ADR-0001).
 - ADR-0007 still describes Articles already admitted from a link list. This command writes no new link-list Article.
 - The graph reading stays a later step. The run does not copy Articles into `articles/` and does not start `knowledge run`.
+- ADR-0009 extends the mail read to two mail accounts. Every Article link still opens with the opening account.

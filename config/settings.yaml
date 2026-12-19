@@ -81,7 +81,6 @@ export:
 
 traversal:
   max_hops: 4
-  max_concept_degree: 50
 
 features:
   phase4_agent_tools: false

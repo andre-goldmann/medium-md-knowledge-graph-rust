@@ -106,7 +106,6 @@ pub struct PipelineSettings {
 #[derive(Clone, Debug)]
 pub struct TraversalSettings {
     pub max_hops: i64,
-    pub max_concept_degree: i64,
 }
 
 #[derive(Clone, Debug)]
@@ -172,10 +171,7 @@ impl Default for Settings {
             pipeline: PipelineSettings {
                 processing_version: "v4".into(),
             },
-            traversal: TraversalSettings {
-                max_hops: 4,
-                max_concept_degree: 50,
-            },
+            traversal: TraversalSettings { max_hops: 4 },
             features: FeaturesSettings {
                 phase4_agent_tools: false,
             },
@@ -311,7 +307,6 @@ struct RawPipeline {
 #[derive(Debug, Default, Deserialize)]
 struct RawTraversal {
     max_hops: Option<i64>,
-    max_concept_degree: Option<i64>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -456,10 +451,6 @@ fn from_raw(raw: RawSettings) -> Settings {
     }
     if let Some(traversal) = raw.traversal {
         assign(&mut settings.traversal.max_hops, traversal.max_hops);
-        assign(
-            &mut settings.traversal.max_concept_degree,
-            traversal.max_concept_degree,
-        );
     }
     if let Some(features) = raw.features {
         assign(

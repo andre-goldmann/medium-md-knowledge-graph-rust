@@ -8,21 +8,68 @@ use super::state::Secret;
 /// `BODY.PEEK[]` reads the message without marking it read.
 const FETCH_QUERY: &str = "(BODY.PEEK[] INTERNALDATE)";
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MailAccount {
+    One,
+    Two,
+}
+
+impl MailAccount {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::One => "mail account one",
+            Self::Two => "mail account two",
+        }
+    }
+}
+
+#[derive(Clone)]
 pub(crate) struct ArrivalMail {
+    pub account: MailAccount,
     pub subject: String,
     pub date_label: Option<String>,
     pub links: Vec<String>,
     pub received: DateTime<Utc>,
 }
 
+pub(crate) trait MailReader {
+    fn fetch(
+        &mut self,
+        account: MailAccount,
+        secret: &Secret,
+        since: Option<DateTime<Utc>>,
+    ) -> Result<Vec<ArrivalMail>, String>;
+}
+
+pub(crate) struct LiveMailReader {
+    pub fixture_one: Option<std::path::PathBuf>,
+    pub fixture_two: Option<std::path::PathBuf>,
+}
+
+impl MailReader for LiveMailReader {
+    fn fetch(
+        &mut self,
+        account: MailAccount,
+        secret: &Secret,
+        since: Option<DateTime<Utc>>,
+    ) -> Result<Vec<ArrivalMail>, String> {
+        let fixture = match account {
+            MailAccount::One => self.fixture_one.as_deref(),
+            MailAccount::Two => self.fixture_two.as_deref(),
+        };
+        fetch_medium_mail(secret, since, fixture, account)
+    }
+}
+
 pub(crate) fn fetch_medium_mail(
     secret: &Secret,
-    since: DateTime<Utc>,
+    since: Option<DateTime<Utc>>,
     fixture: Option<&std::path::Path>,
+    account: MailAccount,
 ) -> Result<Vec<ArrivalMail>, String> {
     if let Some(fixture) = fixture {
         let raw = std::fs::read(fixture).map_err(|err| err.to_string())?;
-        return Ok(vec![parse_arrival(&raw, Utc::now())?]);
+        return Ok(vec![parse_arrival(&raw, Utc::now(), account)?]);
     }
 
     let client = imap::ClientBuilder::new("imap.gmail.com", 993)
@@ -37,10 +84,13 @@ pub(crate) fn fetch_medium_mail(
         session
             .select(&mailbox)
             .map_err(|err| format!("Gmail folder '{mailbox}' could not be opened: {err}"))?;
-        let query = format!(
-            "FROM \"noreply@medium.com\" SINCE {}",
-            since.format("%d-%b-%Y")
-        );
+        let query = match since {
+            Some(since) => format!(
+                "FROM \"noreply@medium.com\" SINCE {}",
+                since.format("%d-%b-%Y")
+            ),
+            None => "FROM \"noreply@medium.com\"".to_string(),
+        };
         let ids = session
             .search(query)
             .map_err(|err| format!("Gmail search failed: {err}"))?;
@@ -63,10 +113,10 @@ pub(crate) fn fetch_medium_mail(
                 .internal_date()
                 .map(|stamp| stamp.with_timezone(&Utc))
                 .unwrap_or_else(Utc::now);
-            if received < since {
+            if since.is_some_and(|since| received < since) {
                 continue;
             }
-            let parsed = parse_arrival(raw, received)?;
+            let parsed = parse_arrival(raw, received, account)?;
             if !parsed.links.is_empty() {
                 mail.push(parsed);
             }
@@ -105,7 +155,11 @@ fn medium_mailboxes<T: std::io::Read + std::io::Write>(
     Ok(mailboxes)
 }
 
-fn parse_arrival(raw: &[u8], received: DateTime<Utc>) -> Result<ArrivalMail, String> {
+fn parse_arrival(
+    raw: &[u8],
+    received: DateTime<Utc>,
+    account: MailAccount,
+) -> Result<ArrivalMail, String> {
     let parsed = parse_mail(raw).map_err(|err| err.to_string())?;
     let from = parsed
         .headers
@@ -114,6 +168,7 @@ fn parse_arrival(raw: &[u8], received: DateTime<Utc>) -> Result<ArrivalMail, Str
         .to_ascii_lowercase();
     if !from.contains("noreply@medium.com") {
         return Ok(ArrivalMail {
+            account,
             subject: String::new(),
             date_label: None,
             links: Vec::new(),
@@ -130,6 +185,7 @@ fn parse_arrival(raw: &[u8], received: DateTime<Utc>) -> Result<ArrivalMail, Str
         .and_then(|value| format_mail_date(&value));
     let body = collect_text(&parsed);
     Ok(ArrivalMail {
+        account,
         subject,
         date_label,
         links: extract_links(&body),
@@ -179,7 +235,7 @@ Date: Fri, 18 Dec 2026 06:20:00 +0000\r\n\
 Content-Type: text/html\r\n\
 \r\n\
 <a href=\"https://medium.com/@writer/hello-world-aaaaaaaaaaaa\">Hello</a>\r\n";
-        let mail = parse_arrival(raw, Utc::now()).unwrap();
+        let mail = parse_arrival(raw, Utc::now(), MailAccount::One).unwrap();
         assert_eq!(mail.subject, "Digest title");
         assert_eq!(
             mail.date_label.as_deref(),

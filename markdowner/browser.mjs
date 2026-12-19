@@ -1,9 +1,15 @@
 import readline from "node:readline";
+import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 
 let context = null;
 let page = null;
 let interactive = false;
+
+const PREVIEW_CUT =
+  /become a member to read(?: the rest(?: of this story)?)?|this story is for members only|get unlimited access to this story/i;
+const MEMBERSHIP_PITCH =
+  /(?:^|\n)\s*(?:get unlimited access|become a member|upgrade to (?:read|continue)|sign up to (?:read|continue)|already a member\?).*$/gim;
 
 function reply(payload) {
   process.stdout.write(`${JSON.stringify(payload)}\n`);
@@ -75,7 +81,7 @@ async function ensureSignedIn() {
   throw new Error("Medium sign-in failed. Nothing new was written.");
 }
 
-function htmlToMarkdown(html) {
+export function htmlToMarkdown(html) {
   return html
     .replace(/<script[\s\S]*?<\/script>/gi, "")
     .replace(/<style[\s\S]*?<\/style>/gi, "")
@@ -95,6 +101,16 @@ function htmlToMarkdown(html) {
     .trim();
 }
 
+export function isPreviewPage({ articleText, articleHtml }) {
+  const haystack = `${articleText || ""}\n${articleHtml || ""}`;
+  return PREVIEW_CUT.test(haystack);
+}
+
+export function extractArticleBody(html) {
+  const markdown = htmlToMarkdown(html);
+  return markdown.replace(MEMBERSHIP_PITCH, "").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 async function openArticle(url) {
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60000 });
   await page.waitForTimeout(1500);
@@ -111,14 +127,14 @@ async function openArticle(url) {
   if (!title) {
     return { ok: true, kind: "untitled" };
   }
-  const preview = await page.evaluate(() => {
-    const text = document.body?.innerText || "";
-    const wall = /member-only story|become a member to read|get unlimited access/i.test(text);
+  const snapshot = await page.evaluate(() => {
     const article = document.querySelector("article");
-    const length = article ? article.innerText.trim().length : 0;
-    return wall && length < 1200;
+    return {
+      articleText: article ? article.innerText : "",
+      articleHtml: article ? article.innerHTML : "",
+    };
   });
-  if (preview) {
+  if (isPreviewPage(snapshot)) {
     return { ok: true, kind: "preview" };
   }
   const extracted = await page.evaluate(() => {
@@ -150,7 +166,7 @@ async function openArticle(url) {
     reading_time: extracted.reading || null,
     canonical_url: extracted.canonical,
     post_id: postId,
-    body: htmlToMarkdown(extracted.html),
+    body: extractArticleBody(extracted.html),
   };
 }
 
@@ -179,14 +195,22 @@ async function handle(message) {
   return { ok: false, error: "Unknown helper command." };
 }
 
-const lines = readline.createInterface({ input: process.stdin });
-for await (const line of lines) {
-  if (!line.trim()) continue;
-  try {
-    const message = JSON.parse(line);
-    reply(await handle(message));
-    if (message.cmd === "stop") break;
-  } catch (error) {
-    reply({ ok: false, error: error instanceof Error ? error.message : String(error) });
+async function main() {
+  const lines = readline.createInterface({ input: process.stdin });
+  for await (const line of lines) {
+    if (!line.trim()) continue;
+    try {
+      const message = JSON.parse(line);
+      reply(await handle(message));
+      if (message.cmd === "stop") break;
+    } catch (error) {
+      reply({ ok: false, error: error instanceof Error ? error.message : String(error) });
+    }
   }
+}
+
+const isDirect =
+  process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isDirect) {
+  await main();
 }

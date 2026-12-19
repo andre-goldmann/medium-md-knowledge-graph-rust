@@ -15,19 +15,24 @@ use chrono::{DateTime, Local, TimeZone, Utc};
 use article::{article_filename, render_article, Arrival};
 use browser::{Browser, PageOutcome, PlaywrightBrowser};
 use links::{post_id_from_url, should_open};
-use mail::fetch_medium_mail;
+use mail::{ArrivalMail, LiveMailReader, MailAccount, MailReader};
 use state::{Lock, Paths, RunLog};
 
 pub fn run() -> Result<u8, String> {
     let paths = Paths::from_env();
     let interactive = io::stdin().is_terminal();
     let mut browser = PlaywrightBrowser::new(paths.profile.clone(), interactive);
-    run_with(&paths, &mut browser, interactive)
+    let mut mail = LiveMailReader {
+        fixture_one: paths.mail_fixture.clone(),
+        fixture_two: paths.mail_fixture_two.clone(),
+    };
+    run_with(&paths, &mut browser, &mut mail, interactive)
 }
 
 pub(crate) fn run_with(
     paths: &Paths,
     browser: &mut dyn Browser,
+    mail: &mut dyn MailReader,
     interactive: bool,
 ) -> Result<u8, String> {
     std::fs::create_dir_all(&paths.state).map_err(|err| err.to_string())?;
@@ -42,7 +47,14 @@ pub(crate) fn run_with(
         }
     };
 
-    let since = match state::read_since(&paths.last_success) {
+    let since_one = match state::read_since(&paths.last_success) {
+        Ok(since) => since,
+        Err(message) => {
+            log.line(&message)?;
+            return Ok(1);
+        }
+    };
+    let since_two = match state::read_since_two(&paths.last_success_two) {
         Ok(since) => since,
         Err(message) => {
             log.line(&message)?;
@@ -50,7 +62,14 @@ pub(crate) fn run_with(
         }
     };
 
-    let secret = match state::read_secret(&paths.secret) {
+    let secret_one = match state::read_secret(&paths.secret) {
+        Ok(secret) => secret,
+        Err(message) => {
+            log.line(&message)?;
+            return Ok(1);
+        }
+    };
+    let secret_two = match state::read_secret(&paths.secret_two) {
         Ok(secret) => secret,
         Err(message) => {
             log.line(&message)?;
@@ -58,25 +77,37 @@ pub(crate) fn run_with(
         }
     };
 
-    let mail = match fetch_medium_mail(&secret, since, paths.mail_fixture.as_deref()) {
-        Ok(mail) => mail,
-        Err(message) => {
-            log.line(&message)?;
-            return Ok(1);
-        }
-    };
+    let (mail_one, failed_one_imap) =
+        read_account(mail, MailAccount::One, &secret_one, Some(since_one), &mut log)?;
+    let (mail_two, failed_two_imap) =
+        read_account(mail, MailAccount::Two, &secret_two, since_two, &mut log)?;
 
-    if mail.is_empty() {
+    if failed_one_imap && failed_two_imap {
+        return Ok(1);
+    }
+
+    let mut arrivals = Vec::new();
+    arrivals.extend(mail_one);
+    arrivals.extend(mail_two);
+    arrivals.sort_by_key(|item| item.received);
+
+    if arrivals.is_empty() && !failed_one_imap && !failed_two_imap {
         log.line("No new Medium mail.")?;
-        state::write_last_success(&paths.last_success, started)?;
+        if !failed_one_imap {
+            state::write_last_success(&paths.last_success, started)?;
+        }
+        if !failed_two_imap {
+            state::write_last_success(&paths.last_success_two, started)?;
+        }
         return Ok(0);
     }
 
     let mut known = library_ids(&paths.library)?;
-    let mut failed = false;
+    let mut failed_one_open = false;
+    let mut failed_two_open = false;
     let mut opened_browser = false;
 
-    for item in &mail {
+    for item in &arrivals {
         for url in &item.links {
             if !should_open(url) {
                 continue;
@@ -132,7 +163,10 @@ pub(crate) fn run_with(
                     log.line(&format!("Admitted: {} ({name})", page.title))?;
                 }
                 Err(message) => {
-                    failed = true;
+                    match item.account {
+                        MailAccount::One => failed_one_open = true,
+                        MailAccount::Two => failed_two_open = true,
+                    }
                     log.line(&format!("Failed: {url}"))?;
                     log.line(&message)?;
                 }
@@ -140,11 +174,33 @@ pub(crate) fn run_with(
         }
     }
 
-    if failed {
+    if !failed_one_imap && !failed_one_open {
+        state::write_last_success(&paths.last_success, started)?;
+    }
+    if !failed_two_imap && !failed_two_open {
+        state::write_last_success(&paths.last_success_two, started)?;
+    }
+
+    if failed_one_imap || failed_two_imap || failed_one_open || failed_two_open {
         Ok(1)
     } else {
-        state::write_last_success(&paths.last_success, started)?;
         Ok(0)
+    }
+}
+
+fn read_account(
+    mail: &mut dyn MailReader,
+    account: MailAccount,
+    secret: &state::Secret,
+    since: Option<DateTime<Utc>>,
+    log: &mut RunLog,
+) -> Result<(Vec<ArrivalMail>, bool), String> {
+    match mail.fetch(account, secret, since) {
+        Ok(items) => Ok((items, false)),
+        Err(message) => {
+            log.line(&format!("{}: {message}", account.label()))?;
+            Ok((Vec::new(), true))
+        }
     }
 }
 
@@ -175,11 +231,26 @@ pub(crate) fn first_day() -> DateTime<Utc> {
 mod tests {
     use super::*;
     use crate::markdowner::browser::{ArticlePage, PageOutcome};
+    use crate::markdowner::mail::MailAccount;
+    use crate::markdowner::state::Secret;
+    use std::collections::HashMap;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     struct FakeBrowser {
         pages: Vec<(String, PageOutcome)>,
+        opened: Vec<String>,
+        signed_in: usize,
+    }
+
+    impl FakeBrowser {
+        fn new(pages: Vec<(String, PageOutcome)>) -> Self {
+            Self {
+                pages,
+                opened: Vec::new(),
+                signed_in: 0,
+            }
+        }
     }
 
     impl Browser for FakeBrowser {
@@ -187,15 +258,90 @@ mod tests {
             Ok(())
         }
         fn ensure_signed_in(&mut self) -> Result<(), String> {
+            self.signed_in += 1;
             Ok(())
         }
         fn open_article(&mut self, url: &str) -> Result<PageOutcome, String> {
+            self.opened.push(url.to_string());
             self.pages
                 .iter()
                 .find(|(seen, _)| seen == url)
                 .map(|(_, outcome)| outcome.clone())
                 .ok_or_else(|| format!("no fake page for {url}"))
         }
+    }
+
+    struct FakeMail {
+        one: Result<Vec<ArrivalMail>, String>,
+        two: Result<Vec<ArrivalMail>, String>,
+        seen_since: HashMap<u8, Option<DateTime<Utc>>>,
+    }
+
+    impl FakeMail {
+        fn empty() -> Self {
+            Self {
+                one: Ok(Vec::new()),
+                two: Ok(Vec::new()),
+                seen_since: HashMap::new(),
+            }
+        }
+
+        fn observed_since(&self, account: MailAccount) -> Option<Option<DateTime<Utc>>> {
+            let key = match account {
+                MailAccount::One => 1,
+                MailAccount::Two => 2,
+            };
+            self.seen_since.get(&key).copied()
+        }
+    }
+
+    impl MailReader for FakeMail {
+        fn fetch(
+            &mut self,
+            account: MailAccount,
+            _secret: &Secret,
+            since: Option<DateTime<Utc>>,
+        ) -> Result<Vec<ArrivalMail>, String> {
+            let key = match account {
+                MailAccount::One => 1,
+                MailAccount::Two => 2,
+            };
+            self.seen_since.insert(key, since);
+            match account {
+                MailAccount::One => self.one.clone(),
+                MailAccount::Two => self.two.clone(),
+            }
+        }
+    }
+
+    fn arrival(
+        account: MailAccount,
+        subject: &str,
+        received: DateTime<Utc>,
+        url: &str,
+    ) -> ArrivalMail {
+        ArrivalMail {
+            account,
+            subject: subject.into(),
+            date_label: Some("Fri, 18 Dec 2026 06:20:00 +0000 (UTC)".into()),
+            links: vec![url.into()],
+            received,
+        }
+    }
+
+    fn page(title: &str, post_id: &str, url: &str) -> (String, PageOutcome) {
+        (
+            url.into(),
+            PageOutcome::Article(ArticlePage {
+                title: title.into(),
+                author: Some("Writer".into()),
+                published: Some("Dec 13, 2026".into()),
+                canonical_url: url.into(),
+                reading_time: Some("3 min read".into()),
+                post_id: post_id.into(),
+                body: "Body text.".into(),
+            }),
+        )
     }
 
     fn temp_paths() -> Paths {
@@ -210,20 +356,61 @@ mod tests {
         Paths {
             state: root.clone(),
             secret: root.join("gmail.env"),
+            secret_two: root.join("gmail-2.env"),
             last_success: root.join("last-success"),
+            last_success_two: root.join("last-success-2"),
             lock: root.join("markdowner.lock"),
             logs: root.join("logs"),
             library,
             profile: root.join("profile"),
             mail_fixture: None,
+            mail_fixture_two: None,
+        }
+    }
+
+    fn write_secrets(paths: &Paths) {
+        std::fs::write(
+            &paths.secret,
+            "GMAIL_ADDRESS=a@example.com\nGMAIL_APP_PASSWORD=secret\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &paths.secret_two,
+            "GMAIL_ADDRESS=b@example.com\nGMAIL_APP_PASSWORD=secret\n",
+        )
+        .unwrap();
+    }
+
+    fn live_mail(paths: &Paths) -> LiveMailReader {
+        LiveMailReader {
+            fixture_one: paths.mail_fixture.clone(),
+            fixture_two: paths.mail_fixture_two.clone(),
         }
     }
 
     #[test]
     fn missing_secret_writes_no_article() {
         let paths = temp_paths();
-        let mut browser = FakeBrowser { pages: vec![] };
-        let code = run_with(&paths, &mut browser, false).unwrap();
+        let mut browser = FakeBrowser::new(vec![]);
+        let mut mail = live_mail(&paths);
+        let code = run_with(&paths, &mut browser, &mut mail, false).unwrap();
+        assert_eq!(code, 1);
+        assert!(std::fs::read_dir(&paths.library).unwrap().next().is_none());
+        assert!(!paths.last_success.exists());
+        assert!(!paths.last_success_two.exists());
+    }
+
+    #[test]
+    fn missing_second_secret_writes_no_article() {
+        let paths = temp_paths();
+        std::fs::write(
+            &paths.secret,
+            "GMAIL_ADDRESS=a@example.com\nGMAIL_APP_PASSWORD=secret\n",
+        )
+        .unwrap();
+        let mut browser = FakeBrowser::new(vec![]);
+        let mut mail = live_mail(&paths);
+        let code = run_with(&paths, &mut browser, &mut mail, false).unwrap();
         assert_eq!(code, 1);
         assert!(std::fs::read_dir(&paths.library).unwrap().next().is_none());
         assert!(!paths.last_success.exists());
@@ -232,18 +419,18 @@ mod tests {
     #[test]
     fn known_id_is_left_unchanged() {
         let mut paths = temp_paths();
-        std::fs::write(
-            &paths.secret,
-            "GMAIL_ADDRESS=a@example.com\nGMAIL_APP_PASSWORD=secret\n",
-        )
-        .unwrap();
+        write_secrets(&paths);
         let existing = paths.library.join("kept-ebd1861a3bff.md");
         std::fs::write(&existing, "stored\n").unwrap();
         paths.mail_fixture = Some(
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/markdowner/kept.eml"),
         );
-        let mut browser = FakeBrowser { pages: vec![] };
-        let code = run_with(&paths, &mut browser, false).unwrap();
+        paths.mail_fixture_two = Some(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/markdowner/kept.eml"),
+        );
+        let mut browser = FakeBrowser::new(vec![]);
+        let mut mail = live_mail(&paths);
+        let code = run_with(&paths, &mut browser, &mut mail, false).unwrap();
         assert_eq!(code, 0);
         assert_eq!(std::fs::read_to_string(existing).unwrap(), "stored\n");
     }
@@ -251,29 +438,20 @@ mod tests {
     #[test]
     fn new_article_is_written_once() {
         let mut paths = temp_paths();
-        std::fs::write(
-            &paths.secret,
-            "GMAIL_ADDRESS=a@example.com\nGMAIL_APP_PASSWORD=secret\n",
-        )
-        .unwrap();
+        write_secrets(&paths);
         paths.mail_fixture = Some(
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/markdowner/one.eml"),
         );
-        let mut browser = FakeBrowser {
-            pages: vec![(
-                "https://medium.com/@writer/hello-world-aaaaaaaaaaaa".into(),
-                PageOutcome::Article(ArticlePage {
-                    title: "Hello World".into(),
-                    author: Some("Writer".into()),
-                    published: Some("Dec 13, 2026".into()),
-                    canonical_url: "https://medium.com/@writer/hello-world-aaaaaaaaaaaa".into(),
-                    reading_time: Some("3 min read".into()),
-                    post_id: "aaaaaaaaaaaa".into(),
-                    body: "Body text.".into(),
-                }),
-            )],
-        };
-        let code = run_with(&paths, &mut browser, false).unwrap();
+        paths.mail_fixture_two = Some(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/markdowner/empty.eml"),
+        );
+        let mut browser = FakeBrowser::new(vec![page(
+            "Hello World",
+            "aaaaaaaaaaaa",
+            "https://medium.com/@writer/hello-world-aaaaaaaaaaaa",
+        )]);
+        let mut mail = live_mail(&paths);
+        let code = run_with(&paths, &mut browser, &mut mail, false).unwrap();
         assert_eq!(code, 0);
         let written = paths.library.join("hello-world-aaaaaaaaaaaa.md");
         let text = std::fs::read_to_string(written).unwrap();
@@ -281,39 +459,164 @@ mod tests {
         assert!(text.contains("**Medium-Post-ID:** aaaaaaaaaaaa"));
         assert!(text.contains("**Quelle (E-Mail):**"));
         assert!(paths.last_success.exists());
+        assert!(paths.last_success_two.exists());
     }
 
     #[test]
     fn digest_assets_and_policy_pages_are_not_opened() {
         let mut paths = temp_paths();
-        std::fs::write(
-            &paths.secret,
-            "GMAIL_ADDRESS=a@example.com\nGMAIL_APP_PASSWORD=secret\n",
-        )
-        .unwrap();
+        write_secrets(&paths);
         paths.mail_fixture = Some(
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/markdowner/digest.eml"),
         );
-        let mut browser = FakeBrowser {
-            pages: vec![(
-                "https://medium.com/@writer/hello-world-aaaaaaaaaaaa".into(),
-                PageOutcome::Article(ArticlePage {
-                    title: "Hello World".into(),
-                    author: Some("Writer".into()),
-                    published: Some("Dec 13, 2026".into()),
-                    canonical_url: "https://medium.com/@writer/hello-world-aaaaaaaaaaaa".into(),
-                    reading_time: Some("3 min read".into()),
-                    post_id: "aaaaaaaaaaaa".into(),
-                    body: "Body text.".into(),
-                }),
-            )],
-        };
-        let code = run_with(&paths, &mut browser, false).unwrap();
+        paths.mail_fixture_two = Some(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/markdowner/empty.eml"),
+        );
+        let mut browser = FakeBrowser::new(vec![page(
+            "Hello World",
+            "aaaaaaaaaaaa",
+            "https://medium.com/@writer/hello-world-aaaaaaaaaaaa",
+        )]);
+        let mut mail = live_mail(&paths);
+        let code = run_with(&paths, &mut browser, &mut mail, false).unwrap();
         assert_eq!(code, 0);
         assert!(paths.library.join("hello-world-aaaaaaaaaaaa.md").exists());
         assert!(!paths
             .library
             .join("medium-privacy-policy-f03bf92035c9.md")
             .exists());
+    }
+
+    #[test]
+    fn first_full_read_of_mail_account_two_uses_no_start_day() {
+        let paths = temp_paths();
+        write_secrets(&paths);
+        let mut browser = FakeBrowser::new(vec![]);
+        let mut mail = FakeMail::empty();
+        let code = run_with(&paths, &mut browser, &mut mail, false).unwrap();
+        assert_eq!(code, 0);
+        assert_eq!(mail.observed_since(MailAccount::Two), Some(None));
+        assert!(mail.observed_since(MailAccount::One).unwrap().is_some());
+    }
+
+    #[test]
+    fn later_mail_account_two_run_uses_its_watermark() {
+        let paths = temp_paths();
+        write_secrets(&paths);
+        std::fs::write(&paths.last_success_two, "2026-12-01T00:00:00+00:00").unwrap();
+        let mut browser = FakeBrowser::new(vec![]);
+        let mut mail = FakeMail::empty();
+        run_with(&paths, &mut browser, &mut mail, false).unwrap();
+        let since = mail.observed_since(MailAccount::Two).unwrap().unwrap();
+        assert_eq!(since.to_rfc3339(), "2026-12-01T00:00:00+00:00");
+    }
+
+    #[test]
+    fn the_same_post_id_is_admitted_once_from_the_earlier_email() {
+        let paths = temp_paths();
+        write_secrets(&paths);
+        let earlier = Utc.with_ymd_and_hms(2026, 12, 10, 8, 0, 0).unwrap();
+        let later = Utc.with_ymd_and_hms(2026, 12, 11, 8, 0, 0).unwrap();
+        let url = "https://medium.com/@writer/hello-world-aaaaaaaaaaaa";
+        let mut mail = FakeMail {
+            one: Ok(vec![arrival(MailAccount::One, "Later digest", later, url)]),
+            two: Ok(vec![arrival(MailAccount::Two, "Earlier digest", earlier, url)]),
+            seen_since: HashMap::new(),
+        };
+        let mut browser = FakeBrowser::new(vec![page("Hello World", "aaaaaaaaaaaa", url)]);
+        let code = run_with(&paths, &mut browser, &mut mail, false).unwrap();
+        assert_eq!(code, 0);
+        let text = std::fs::read_to_string(paths.library.join("hello-world-aaaaaaaaaaaa.md")).unwrap();
+        assert!(text.contains("Earlier digest"), "{text}");
+        assert!(!text.contains("Later digest"), "{text}");
+        assert_eq!(browser.opened.len(), 1);
+        assert_eq!(browser.signed_in, 1);
+    }
+
+    #[test]
+    fn same_subject_and_time_in_two_mail_accounts_are_both_kept() {
+        let paths = temp_paths();
+        write_secrets(&paths);
+        let stamp = Utc.with_ymd_and_hms(2026, 12, 10, 8, 0, 0).unwrap();
+        let mut mail = FakeMail {
+            one: Ok(vec![arrival(
+                MailAccount::One,
+                "Digest title",
+                stamp,
+                "https://medium.com/@writer/hello-world-aaaaaaaaaaaa",
+            )]),
+            two: Ok(vec![arrival(
+                MailAccount::Two,
+                "Digest title",
+                stamp,
+                "https://medium.com/@writer/other-bbbbbbbbbbbb",
+            )]),
+            seen_since: HashMap::new(),
+        };
+        let mut browser = FakeBrowser::new(vec![
+            page(
+                "Hello World",
+                "aaaaaaaaaaaa",
+                "https://medium.com/@writer/hello-world-aaaaaaaaaaaa",
+            ),
+            page(
+                "Other",
+                "bbbbbbbbbbbb",
+                "https://medium.com/@writer/other-bbbbbbbbbbbb",
+            ),
+        ]);
+        let code = run_with(&paths, &mut browser, &mut mail, false).unwrap();
+        assert_eq!(code, 0);
+        assert!(paths.library.join("hello-world-aaaaaaaaaaaa.md").exists());
+        assert!(paths.library.join("other-bbbbbbbbbbbb.md").exists());
+    }
+
+    #[test]
+    fn imap_failure_on_one_mail_account_still_admits_from_the_other() {
+        let paths = temp_paths();
+        write_secrets(&paths);
+        let stamp = Utc.with_ymd_and_hms(2026, 12, 10, 8, 0, 0).unwrap();
+        let mut mail = FakeMail {
+            one: Err("Gmail IMAP sign-in failed".into()),
+            two: Ok(vec![arrival(
+                MailAccount::Two,
+                "Second digest",
+                stamp,
+                "https://medium.com/@writer/hello-world-aaaaaaaaaaaa",
+            )]),
+            seen_since: HashMap::new(),
+        };
+        let mut browser = FakeBrowser::new(vec![page(
+            "Hello World",
+            "aaaaaaaaaaaa",
+            "https://medium.com/@writer/hello-world-aaaaaaaaaaaa",
+        )]);
+        let code = run_with(&paths, &mut browser, &mut mail, false).unwrap();
+        assert_eq!(code, 1);
+        assert!(paths.library.join("hello-world-aaaaaaaaaaaa.md").exists());
+        assert!(!paths.last_success.exists());
+        assert!(paths.last_success_two.exists());
+    }
+
+    #[test]
+    fn a_failed_open_leaves_that_mail_account_watermark_unwritten() {
+        let paths = temp_paths();
+        write_secrets(&paths);
+        let stamp = Utc.with_ymd_and_hms(2026, 12, 10, 8, 0, 0).unwrap();
+        let mut mail = FakeMail {
+            one: Ok(Vec::new()),
+            two: Ok(vec![arrival(
+                MailAccount::Two,
+                "Second digest",
+                stamp,
+                "https://medium.com/@writer/hello-world-aaaaaaaaaaaa",
+            )]),
+            seen_since: HashMap::new(),
+        };
+        let mut browser = FakeBrowser::new(vec![]);
+        let code = run_with(&paths, &mut browser, &mut mail, false).unwrap();
+        assert_eq!(code, 1);
+        assert!(paths.last_success.exists());
+        assert!(!paths.last_success_two.exists());
     }
 }

@@ -267,7 +267,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "downloads sentence-transformers/all-MiniLM-L6-v2"]
     fn similar_sentences_score_higher_than_an_unrelated_one() {
         let settings = crate::settings::Settings::default().embeddings;
         let mut model = MiniLm::load(&settings).unwrap();

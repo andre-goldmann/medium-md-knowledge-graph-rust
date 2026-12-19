@@ -7,12 +7,15 @@ use chrono::{DateTime, Local, Utc};
 pub(crate) struct Paths {
     pub state: PathBuf,
     pub secret: PathBuf,
+    pub secret_two: PathBuf,
     pub last_success: PathBuf,
+    pub last_success_two: PathBuf,
     pub lock: PathBuf,
     pub logs: PathBuf,
     pub library: PathBuf,
     pub profile: PathBuf,
     pub mail_fixture: Option<PathBuf>,
+    pub mail_fixture_two: Option<PathBuf>,
 }
 
 pub(crate) struct Secret {
@@ -33,13 +36,16 @@ impl Paths {
             .unwrap_or_else(|| PathBuf::from("/home/soulsaver/.medium-md/chrome-profile"));
         Self {
             secret: state.join("gmail.env"),
+            secret_two: state.join("gmail-2.env"),
             last_success: state.join("last-success"),
+            last_success_two: state.join("last-success-2"),
             lock: state.join("markdowner.lock"),
             logs: state.join("logs"),
             state,
             library,
             profile,
             mail_fixture: std::env::var_os("MARKDOWNER_MAIL_FIXTURE").map(PathBuf::from),
+            mail_fixture_two: std::env::var_os("MARKDOWNER_MAIL_FIXTURE_2").map(PathBuf::from),
         }
     }
 }
@@ -127,6 +133,17 @@ pub(crate) fn read_since(path: &Path) -> Result<DateTime<Utc>, String> {
     if !path.exists() {
         return Ok(super::first_day());
     }
+    read_watermark(path)
+}
+
+pub(crate) fn read_since_two(path: &Path) -> Result<Option<DateTime<Utc>>, String> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    read_watermark(path).map(Some)
+}
+
+fn read_watermark(path: &Path) -> Result<DateTime<Utc>, String> {
     let text = fs::read_to_string(path)
         .map_err(|_| "last-success is unreadable. Nothing new was written.".to_string())?;
     DateTime::parse_from_rfc3339(text.trim())

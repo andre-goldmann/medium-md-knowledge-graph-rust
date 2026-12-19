@@ -4,16 +4,24 @@
 
 ## What a run reads
 
-The Gmail account is named in `C:\Users\andre\.medium-md\gmail.env`:
+Markdowner reads two mail accounts. Each mail account is a Gmail inbox of its own Medium account. The opening account is the first Google identity, and that Medium session holds the membership. Every Article link opens with the opening account. Chromium stays signed in as the opening account. Medium is not signed in as the second mail account.
+
+The first mail account is named in `C:\Users\andre\.medium-md\gmail.env`. The second mail account is named in `C:\Users\andre\.medium-md\gmail-2.env`. Both files use the same keys:
 
 ```
 GMAIL_ADDRESS=
 GMAIL_APP_PASSWORD=
 ```
 
-The run reads mail from `noreply@medium.com` over IMAP, in every folder except Trash. It leaves Gmail unchanged.
+A missing or incomplete secret for either mail account stops the run. Nothing new is written.
 
-A missing `last-success` file means the first run: mail from 1 January 2026. A later run reads mail from the start time stored in `C:\Users\andre\.medium-md\last-success`. An unreadable `last-success` stops the run.
+The run reads mail from `noreply@medium.com` over IMAP, in every folder except Trash. It signs into mail account one, logs out, then signs into mail account two. Gmail is left unchanged.
+
+A missing `last-success` file means the first mail account's first run: mail from 1 January 2026. A later run of that mail account reads mail from the start time stored in `C:\Users\andre\.medium-md\last-success`. A missing `last-success-2` means the second mail account's first full read: every `noreply@medium.com` message in that inbox, with no start day. After that first full read succeeds, later runs use `C:\Users\andre\.medium-md\last-success-2`. An unreadable watermark stops the run.
+
+Arrival emails from both mail accounts are merged and sorted by received time before any page is opened. The same Medium post id is admitted once, from the earlier email.
+
+If IMAP fails for one mail account, the other mail account still admits. The failed mail account keeps its watermark. Mailbox-level failure lines name the mail account.
 
 ## What a run writes
 
@@ -27,7 +35,7 @@ The run writes only the Article library. It does not copy Articles into `article
 
 ## What a run skips
 
-A preview, a page with no title, and a link that is not a Medium Article are skipped. Images, stylesheets, profile pages, publication homes, tracking URLs, and Medium policy pages are not opened. Membership, upgrade, and payment controls stay unclicked.
+A preview, a page with no title, a link that is not a Medium Article, and a page the opening account cannot read are skipped. A preview is a page whose body a membership wall cuts short. There is no length cutoff. Images, stylesheets, profile pages, publication homes, tracking URLs, and Medium policy pages are not opened. Membership, upgrade, and payment controls stay unclicked.
 
 If Medium is signed out, a hand start in a terminal waits for Sign in with Google in the Chromium window. A run that cannot sign in writes no new Article. The Gmail app password is the IMAP credential only.
 
@@ -44,10 +52,10 @@ Each run appends English lines to `C:\Users\andre\.medium-md\logs\` and, on a ha
 - `Medium sign-in failed. Nothing new was written.`
 - `No new Medium mail.`
 
-`last-success` advances only when every link was tried and none failed, including a run with no new Medium mail.
+`No new Medium mail.` is written only when both mail accounts were read and both had no new Medium mail. A watermark advances only when that mail account's IMAP read succeeded and every link from that mail account was tried and none failed, including a successful read with no new Medium mail.
 
 ## Schedule
 
-The first run is a hand start, so the Chromium profile can finish the Medium sign-in. After that, Windows Task Scheduler starts the same command every day at 10:00 Europe/Berlin, while the Windows user is signed in. A missed run starts at the next sign-in.
+The first run is a hand start, so the Chromium profile can finish the Medium sign-in as the opening account. After that, Windows Task Scheduler starts the same command every day at 10:00 Europe/Berlin, while the Windows user is signed in. A missed run starts at the next sign-in. Both mail accounts are covered by that one daily run.
 
 Setup installs the Playwright Chromium used by the run. The daily command does not download a browser.

@@ -97,7 +97,13 @@ pub fn find_path(
     target_id: i64,
 ) -> Result<Option<Value>, String> {
     require_phase4(settings)?;
-    let result = traversal::find_path(conn, source_id, target_id, &settings.traversal)?;
+    let result = traversal::find_path(
+        conn,
+        source_id,
+        target_id,
+        &settings.traversal,
+        settings.relationships.generic_df_ratio,
+    )?;
     Ok(result.map(|path| {
         json!({
             "nodes": path.nodes,

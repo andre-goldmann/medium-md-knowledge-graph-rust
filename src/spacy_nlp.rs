@@ -301,4 +301,36 @@ mod tests {
             reads[0].ner
         );
     }
+
+    #[test]
+    fn a_vocabulary_pattern_is_kept_and_a_date_entity_is_rejected() {
+        let vocabulary = [crate::vocab::ConceptSpec {
+            name: "Apache Kafka".into(),
+            category: "tech".into(),
+            aliases: vec!["Kafka".into()],
+            case_sensitive: false,
+        }];
+        let nlp = load_pipeline("en_core_web_sm", &vocabulary).expect("model");
+        let alias_index = BTreeMap::from([
+            ("apache kafka".into(), "Apache Kafka".into()),
+            ("kafka".into(), "Apache Kafka".into()),
+        ]);
+        let reads = read_chunks(
+            &nlp,
+            &["We deployed Kafka on Monday.".to_string()],
+            &alias_index,
+        )
+        .expect("read");
+        assert_eq!(reads.len(), 1);
+        assert!(
+            reads[0].ruler.contains_key("Apache Kafka"),
+            "{:?}",
+            reads[0].ruler
+        );
+        assert!(
+            !reads[0].ner.keys().any(|name| name.eq_ignore_ascii_case("Monday")),
+            "{:?}",
+            reads[0].ner
+        );
+    }
 }

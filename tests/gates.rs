@@ -57,6 +57,21 @@ fn committed_settings_keep_the_calibrated_relationship_rules() {
 }
 
 #[test]
+fn markdowner_browser_helper_preview_and_body_extraction() {
+    let output = std::process::Command::new("node")
+        .args(["--test", "markdowner/browser.test.mjs"])
+        .current_dir(root())
+        .output()
+        .expect("node");
+    assert!(
+        output.status.success(),
+        "stderr: {}\nstdout: {}",
+        String::from_utf8_lossy(&output.stderr),
+        String::from_utf8_lossy(&output.stdout)
+    );
+}
+
+#[test]
 fn connection_validity_benchmark_parses_and_synthetic_pairs_round_trip() {
     let benchmark =
         load_pairs_jsonl(&root().join("fixtures/evals/connection-validity.pairs.jsonl")).unwrap();

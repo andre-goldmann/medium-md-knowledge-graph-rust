@@ -40,12 +40,12 @@ impl ZaiClient {
             .header("Content-Type", "application/json")
             .header("Accept", "application/json")
             .send_json(body)
-            .map_err(|err| HttpError::Failed(err.to_string()))?;
+            .map_err(|err| HttpError::Unavailable(err.to_string()))?;
         let status = response.status().as_u16();
         let text = response
             .into_body()
             .read_to_string()
-            .map_err(|err| HttpError::Failed(err.to_string()))?;
+            .map_err(|err| HttpError::Unavailable(err.to_string()))?;
         if status >= 400 {
             return Err(classify_status(status, &text));
         }
@@ -87,7 +87,7 @@ impl ZaiClient {
     fn read_once(&self, url: &str) -> Result<PageRead, HttpError> {
         let body = json!({
             "url": url,
-            "timeout": 20,
+            "timeout": 15,
             "return_format": "text",
             "retain_images": false,
         });

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use rusqlite::{Connection, OpenFlags};
 
-use crate::pipeline::{rel_path, scan_articles, sha256_file, ARTICLE_STAGES, GRAPH_STAGES};
+use crate::pipeline::{rel_path, sha256_file, ARTICLE_STAGES, GRAPH_STAGES};
 use crate::settings::Settings;
 
 const RUN_PIPELINE_HINT: &str = "Run the graph pipeline ('knowledge run') first.";

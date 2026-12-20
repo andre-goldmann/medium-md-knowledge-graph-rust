@@ -33,12 +33,12 @@ impl ExaClient {
                 "numResults": 10,
                 "type": "auto",
             }))
-            .map_err(|err| HttpError::Failed(err.to_string()))?;
+            .map_err(|err| HttpError::Unavailable(err.to_string()))?;
         let status = response.status().as_u16();
         let body = response
             .into_body()
             .read_to_string()
-            .map_err(|err| HttpError::Failed(err.to_string()))?;
+            .map_err(|err| HttpError::Unavailable(err.to_string()))?;
         if status >= 400 {
             return Err(classify_exa_status(status, &body));
         }

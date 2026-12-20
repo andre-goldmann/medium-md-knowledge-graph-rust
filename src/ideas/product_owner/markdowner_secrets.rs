@@ -17,15 +17,9 @@ fn read_key(path: &Path, var: &str) -> Option<String> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        if let Some(value) = line.strip_prefix(var) {
-            let value = value.trim().trim_start_matches('=').trim();
-            if !value.is_empty() {
-                return Some(value.to_string());
-            }
-        }
         if let Some((name, value)) = line.split_once('=') {
             if name.trim() == var {
-                let value = value.trim();
+                let value = value.trim().trim_matches('"').trim_matches('\'').trim();
                 if !value.is_empty() {
                     return Some(value.to_string());
                 }
@@ -76,6 +70,15 @@ mod tests {
         fs::write(dir.join("brave.env"), "BRAVE_API_KEY=test-brave\n").unwrap();
         assert_eq!(read_key(&dir.join("brave.env"), "BRAVE_API_KEY"), Some("test-brave".into()));
         assert_eq!(read_key(&dir.join("brave.env"), "MISSING"), None);
+        fs::write(
+            dir.join("zai-standard.env"),
+            "ZAI_API_KEY_CODING_PLAN=plan\nZAI_API_KEY=standard\n",
+        )
+        .unwrap();
+        assert_eq!(
+            read_key(&dir.join("zai-standard.env"), "ZAI_API_KEY"),
+            Some("standard".into())
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

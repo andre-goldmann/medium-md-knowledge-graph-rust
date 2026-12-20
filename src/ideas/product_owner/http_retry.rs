@@ -52,7 +52,7 @@ pub fn with_retry<T>(mut run: impl FnMut() -> Result<T, HttpError>) -> Result<T,
                 Err(retry) => Err(retry.into_message()),
             }
         }
-        Err(HttpError::Failed(reason)) => Err(reason),
+        Err(HttpError::Failed(reason)) => Err(trimmed_error(&reason)),
     }
 }
 
@@ -76,7 +76,16 @@ pub fn classify_status(status: u16, body: &str) -> HttpError {
     if body.contains("\"code\":\"1308\"") || body.contains("\"code\":1308") {
         return HttpError::RateLimited;
     }
-    HttpError::Failed(format!("HTTP {status}: {body}"))
+    HttpError::Failed(format!("HTTP {status}: {}", trimmed_error(body)))
+}
+
+fn trimmed_error(text: &str) -> String {
+    const LIMIT: usize = 500;
+    if text.chars().count() <= LIMIT {
+        text.to_string()
+    } else {
+        text.chars().take(LIMIT).collect()
+    }
 }
 
 pub fn classify_brave_status(status: u16, body: &str) -> HttpError {
@@ -95,7 +104,7 @@ pub fn classify_brave_status(status: u16, body: &str) -> HttpError {
     if (500..600).contains(&status) {
         return HttpError::Unavailable(format!("temporary unavailability (HTTP {status})"));
     }
-    HttpError::Failed(format!("HTTP {status}: {body}"))
+    HttpError::Failed(format!("HTTP {status}: {}", trimmed_error(body)))
 }
 
 pub fn classify_exa_status(status: u16, body: &str) -> HttpError {
@@ -134,6 +143,21 @@ mod tests {
             calls += 1;
             if calls == 1 {
                 Err(HttpError::RateLimited)
+            } else {
+                Ok("ok")
+            }
+        });
+        assert_eq!(result.unwrap(), "ok");
+        assert_eq!(calls, 2);
+    }
+
+    #[test]
+    fn retry_runs_once_on_temporary_unavailability() {
+        let mut calls = 0;
+        let result = with_retry(|| {
+            calls += 1;
+            if calls == 1 {
+                Err(HttpError::Unavailable("timeout".into()))
             } else {
                 Ok("ok")
             }

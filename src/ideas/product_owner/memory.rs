@@ -120,13 +120,18 @@ pub fn with_output_lock<T>(
             .open(&lock_path)
         {
             Ok(mut lock) => {
-                let _ = write!(lock, "{}", std::process::id());
+                write!(lock, "{}", std::process::id()).map_err(|err| {
+                    format!("failed to lock analyzed-idea memory: {err}")
+                })?;
                 acquired = Some(LockGuard { path: lock_path.clone() });
                 break;
             }
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
                 if lock_is_stale(&lock_path) {
-                    let _ = fs::remove_file(&lock_path);
+                    let stale = lock_path.with_extension("stale");
+                    if fs::rename(&lock_path, &stale).is_ok() {
+                        let _ = fs::remove_file(&stale);
+                    }
                     continue;
                 }
                 thread::sleep(Duration::from_millis(50));
@@ -148,7 +153,10 @@ struct LockGuard {
 
 impl Drop for LockGuard {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        let pid = fs::read_to_string(&self.path).unwrap_or_default();
+        if pid.trim() == std::process::id().to_string() {
+            let _ = fs::remove_file(&self.path);
+        }
     }
 }
 
@@ -156,7 +164,7 @@ fn lock_is_stale(path: &Path) -> bool {
     let pid = fs::read_to_string(path).unwrap_or_default();
     let pid = pid.trim();
     if pid.is_empty() {
-        return true;
+        return false;
     }
     !Path::new(&format!("/proc/{pid}")).exists()
 }

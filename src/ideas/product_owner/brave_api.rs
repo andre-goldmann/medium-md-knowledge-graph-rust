@@ -33,12 +33,12 @@ impl BraveClient {
             .header("X-Subscription-Token", &self.key)
             .header("Accept", "application/json")
             .call()
-            .map_err(|err| HttpError::Failed(err.to_string()))?;
+            .map_err(|err| HttpError::Unavailable(err.to_string()))?;
         let status = response.status().as_u16();
         let body = response
             .into_body()
             .read_to_string()
-            .map_err(|err| HttpError::Failed(err.to_string()))?;
+            .map_err(|err| HttpError::Unavailable(err.to_string()))?;
         if status >= 400 {
             return Err(classify_brave_status(status, &body));
         }

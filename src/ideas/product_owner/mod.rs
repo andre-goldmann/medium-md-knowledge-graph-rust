@@ -14,15 +14,23 @@ use super::client::{self, ModelClient};
 use super::history;
 
 mod artifacts;
+mod brave_api;
 mod cli_live_look;
 mod domain_lookup;
 mod gh_api;
+mod http_retry;
+mod idea_queries;
+mod indexed_web;
 mod live_look;
+mod markdowner_secrets;
 mod memory;
 mod model;
 mod prompts;
 mod report;
+mod web_classifier;
+mod web_hits;
 mod web_search;
+mod zai_api;
 
 pub use cli_live_look::CliLiveLook;
 pub use live_look::{LiveLook, LiveLookOutcome, LookPart};
@@ -74,7 +82,14 @@ fn run_pass_locked(
     let idea = resolve_idea(&parsed, &output_dir, request.idea)?;
     let owner = resolve_owner(request.owner);
     let mut analyzed = memory::load(&output_dir).map_err(|err| format!("{err} {NOT_ASKED}"))?;
-    let look = live_look.gather(idea, &owner);
+    let look = live_look.gather(
+        idea,
+        &owner,
+        live_look::GatherContext {
+            agent: &agent,
+            client,
+        },
+    );
     let system = prompts::system_prompt();
     let user = prompts::user_payload(client::agent_label(&agent), idea, &look, &analyzed);
     let response = client.complete(&agent, &system, &user)?;
@@ -276,7 +291,12 @@ mod tests {
     }
 
     impl LiveLook for FakeLiveLook {
-        fn gather(&mut self, idea: &ReportIdea, owner: &str) -> LiveLookOutcome {
+        fn gather(
+            &mut self,
+            idea: &ReportIdea,
+            owner: &str,
+            _context: live_look::GatherContext<'_>,
+        ) -> LiveLookOutcome {
             self.gathered += 1;
             self.last_name = Some(idea.name.clone());
             self.last_owner = Some(owner.to_string());

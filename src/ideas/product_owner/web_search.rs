@@ -55,12 +55,14 @@ pub struct WebProject {
     pub name: String,
     pub url: String,
     pub note: String,
+    pub excerpt: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct WebName {
     pub name: String,
     pub url: String,
+    pub excerpt: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -69,6 +71,7 @@ pub struct WebPremise {
     /// The standard or tool the live look found already providing `premise`.
     pub provided_by: String,
     pub url: String,
+    pub excerpt: String,
 }
 
 /// The web search the live look runs for one Idea.
@@ -194,6 +197,7 @@ fn parse_projects(value: Option<&Value>) -> Result<Vec<WebProject>, String> {
             name: required_text(map, "name", "public_projects")?,
             url: required_text(map, "url", "public_projects")?,
             note: optional_text(map, "note", "public_projects")?,
+            excerpt: String::new(),
         })
     })
 }
@@ -203,6 +207,7 @@ fn parse_names(value: Option<&Value>) -> Result<Vec<WebName>, String> {
         Ok(WebName {
             name: required_text(map, "name", "product_name_in_use")?,
             url: required_text(map, "url", "product_name_in_use")?,
+            excerpt: String::new(),
         })
     })
 }
@@ -213,6 +218,7 @@ fn parse_premises(value: Option<&Value>) -> Result<Vec<WebPremise>, String> {
             premise: required_text(map, "premise", "covered_premises")?,
             provided_by: required_text(map, "provided_by", "covered_premises")?,
             url: required_text(map, "url", "covered_premises")?,
+            excerpt: String::new(),
         })
     })
 }
@@ -259,6 +265,7 @@ mod tests {
                 name: "Regal".into(),
                 url: "https://regal.example".into(),
                 note: "catalogs home libraries".into(),
+                excerpt: String::new(),
             }]
         );
         assert_eq!(
@@ -266,6 +273,7 @@ mod tests {
             vec![WebName {
                 name: "Shelf".into(),
                 url: "https://shelf.example".into(),
+                excerpt: String::new(),
             }]
         );
         assert_eq!(
@@ -274,6 +282,7 @@ mod tests {
                 premise: "barcode scanning".into(),
                 provided_by: "ZXing".into(),
                 url: "https://zxing.example".into(),
+                excerpt: String::new(),
             }]
         );
     }

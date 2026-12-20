@@ -5,7 +5,15 @@
 
 use serde_json::{json, Value};
 
+use crate::ideas::client::ModelClient;
+
 use super::report::ReportIdea;
+
+/// Context the live look needs beyond the Idea and the GitHub owner.
+pub struct GatherContext<'a> {
+    pub agent: &'a str,
+    pub client: &'a mut dyn ModelClient,
+}
 
 pub const OWN_REPOSITORIES: &str = "own_repositories";
 pub const PUBLIC_PROJECTS: &str = "public_projects";
@@ -113,7 +121,12 @@ pub fn label(name: &str) -> &str {
 /// The live look one pass gathers for one Idea. The owner is the GitHub
 /// owner named for the pass; the pass resolves its default before this.
 pub trait LiveLook {
-    fn gather(&mut self, idea: &ReportIdea, owner: &str) -> LiveLookOutcome;
+    fn gather(
+        &mut self,
+        idea: &ReportIdea,
+        owner: &str,
+        context: GatherContext<'_>,
+    ) -> LiveLookOutcome;
 }
 
 #[cfg(test)]

@@ -1,14 +1,15 @@
 //! The live look the pass gathers through the installed CLIs: `gh` for the
-//! GitHub API, `host` for domains, and the Grok CLI's web tools for the
-//! web. Every sub-lookup failure becomes a note the standing states; a
-//! part whose sub-lookups all failed is recorded as not succeeded. The
-//! look only reads: it never creates a repository.
+//! GitHub API, `host` for domains, and Brave and z.ai web search with Grok
+//! fallback for the web. Every sub-lookup failure becomes a note the
+//! standing states; a part whose sub-lookups all failed is recorded as not
+//! succeeded. The look only reads: it never creates a repository.
 
 use super::artifacts;
 use super::gh_api::{GhApi, GhCli, Repo};
-use super::live_look::{LiveLook, LiveLookOutcome, LookPart};
+use super::indexed_web::IndexedWebLook;
+use super::live_look::{GatherContext, LiveLook, LiveLookOutcome, LookPart};
 use super::report::ReportIdea;
-use super::web_search::{WebFindings, WebSearch, GrokSearch};
+use super::web_search::WebFindings;
 use super::domain_lookup::{DomainLookup, DomainProbeOutcome, HostLookup};
 use crate::settings::Settings;
 
@@ -17,7 +18,7 @@ const NOT_CHECKED_NOTE: &str = "private own repositories were not checked";
 pub struct CliLiveLook {
     cli: GhCli,
     dns: HostLookup,
-    web: GrokSearch,
+    web: IndexedWebLook,
 }
 
 impl CliLiveLook {
@@ -25,14 +26,19 @@ impl CliLiveLook {
         Self {
             cli: GhCli::from_settings(settings),
             dns: HostLookup,
-            web: GrokSearch::from_settings(settings),
+            web: IndexedWebLook::from_settings(settings),
         }
     }
 }
 
 impl LiveLook for CliLiveLook {
-    fn gather(&mut self, idea: &ReportIdea, owner: &str) -> LiveLookOutcome {
-        let web = self.web.look(idea);
+    fn gather(
+        &mut self,
+        idea: &ReportIdea,
+        owner: &str,
+        context: GatherContext<'_>,
+    ) -> LiveLookOutcome {
+        let (web, web_notes) = self.web.look(idea, context.agent, context.client);
         let repo_name_search = self
             .cli
             .search_repositories(&format!("{} in:name", idea.name));
@@ -40,9 +46,15 @@ impl LiveLook for CliLiveLook {
         let domains = self.dns.probe(&artifacts::slug(&idea.name));
         LiveLookOutcome {
             own_repositories: own_repositories_part(owner, &self.cli),
-            public_projects: public_projects_part(&topic_search, &web),
-            taken_names: taken_names_part(&idea.name, &repo_name_search, &domains, &web),
-            covered_premises: covered_premises_part(&web),
+            public_projects: public_projects_part(&topic_search, &web, &web_notes),
+            taken_names: taken_names_part(
+                &idea.name,
+                &repo_name_search,
+                &domains,
+                &web,
+                &web_notes,
+            ),
+            covered_premises: covered_premises_part(&web, &web_notes),
         }
     }
 }
@@ -101,6 +113,7 @@ fn private_checked_notes(repos: &[Repo], gh: &dyn GhApi) -> Vec<String> {
 pub fn public_projects_part(
     topic_search: &Result<Vec<Repo>, String>,
     web: &Result<WebFindings, String>,
+    web_notes: &[String],
 ) -> LookPart {
     let open_source = match topic_search {
         Ok(repos) => SubResult {
@@ -119,12 +132,7 @@ pub fn public_projects_part(
             found: findings
                 .public_projects
                 .iter()
-                .map(|project| {
-                    format!(
-                        "project or product '{}' ({}) — {}",
-                        project.name, project.url, project.note
-                    )
-                })
+                .map(web_project_line)
                 .collect(),
             missed: if findings.public_projects.is_empty() {
                 vec!["public projects on the web: not found".to_string()]
@@ -135,7 +143,9 @@ pub fn public_projects_part(
         },
         Err(reason) => failed_sub("the web search did not succeed", reason),
     };
-    part_from_subs(vec![open_source, on_the_web])
+    let mut part = part_from_subs(vec![open_source, on_the_web]);
+    append_web_notes(&mut part, web_notes);
+    part
 }
 
 pub fn taken_names_part(
@@ -143,6 +153,7 @@ pub fn taken_names_part(
     repo_name_search: &Result<Vec<Repo>, String>,
     domains: &Result<DomainProbeOutcome, String>,
     web: &Result<WebFindings, String>,
+    web_notes: &[String],
 ) -> LookPart {
     let wanted = artifacts::slug(idea_name);
     let github = match repo_name_search {
@@ -195,7 +206,7 @@ pub fn taken_names_part(
             found: findings
                 .product_names
                 .iter()
-                .map(|name| format!("product name '{}' in use ({})", name.name, name.url))
+                .map(web_name_line)
                 .collect(),
             missed: if findings.product_names.is_empty() {
                 vec![format!("product name '{idea_name}': not found")]
@@ -206,10 +217,15 @@ pub fn taken_names_part(
         },
         Err(reason) => failed_sub("product names on the web were not checked", reason),
     };
-    part_from_subs(vec![github, dns, on_the_web])
+    let mut part = part_from_subs(vec![github, dns, on_the_web]);
+    append_web_notes(&mut part, web_notes);
+    part
 }
 
-pub fn covered_premises_part(web: &Result<WebFindings, String>) -> LookPart {
+pub fn covered_premises_part(
+    web: &Result<WebFindings, String>,
+    web_notes: &[String],
+) -> LookPart {
     let findings = match web {
         Ok(findings) => findings,
         Err(reason) => return LookPart::not_succeeded(reason),
@@ -217,12 +233,7 @@ pub fn covered_premises_part(web: &Result<WebFindings, String>) -> LookPart {
     let found = findings
         .covered_premises
         .iter()
-        .map(|premise| {
-            format!(
-                "premise '{}' is provided by '{}' ({})",
-                premise.premise, premise.provided_by, premise.url
-            )
-        })
+        .map(web_premise_line)
         .collect();
     let not_found = if findings.covered_premises.is_empty() {
         vec!["covered premises: not found".to_string()]
@@ -232,7 +243,46 @@ pub fn covered_premises_part(web: &Result<WebFindings, String>) -> LookPart {
     LookPart::Succeeded {
         found,
         not_found,
-        notes: Vec::new(),
+        notes: web_notes.to_vec(),
+    }
+}
+
+fn web_project_line(project: &super::web_search::WebProject) -> String {
+    let mut line = format!(
+        "project or product '{}' ({}) — {}",
+        project.name, project.url, project.note
+    );
+    if !project.excerpt.is_empty() {
+        line.push_str("; page excerpt: ");
+        line.push_str(&project.excerpt);
+    }
+    line
+}
+
+fn web_name_line(name: &super::web_search::WebName) -> String {
+    let mut line = format!("product name '{}' in use ({})", name.name, name.url);
+    if !name.excerpt.is_empty() {
+        line.push_str("; page excerpt: ");
+        line.push_str(&name.excerpt);
+    }
+    line
+}
+
+fn web_premise_line(premise: &super::web_search::WebPremise) -> String {
+    let mut line = format!(
+        "premise '{}' is provided by '{}' ({})",
+        premise.premise, premise.provided_by, premise.url
+    );
+    if !premise.excerpt.is_empty() {
+        line.push_str("; page excerpt: ");
+        line.push_str(&premise.excerpt);
+    }
+    line
+}
+
+fn append_web_notes(part: &mut LookPart, web_notes: &[String]) {
+    if let LookPart::Succeeded { notes, .. } = part {
+        notes.extend(web_notes.iter().cloned());
     }
 }
 
@@ -357,15 +407,18 @@ mod tests {
                 name: "Regal".into(),
                 url: "https://regal.example".into(),
                 note: "catalogs home libraries".into(),
+                excerpt: String::new(),
             }],
             product_names: vec![WebName {
                 name: "Shelf".into(),
                 url: "https://shelf.example".into(),
+                excerpt: String::new(),
             }],
             covered_premises: vec![WebPremise {
                 premise: "barcode scanning".into(),
                 provided_by: "ZXing".into(),
                 url: "https://zxing.example".into(),
+                excerpt: String::new(),
             }],
         }
     }
@@ -489,7 +542,7 @@ mod tests {
             repo("acme/quiet", "public", ""),
         ]);
         let web = Ok(findings());
-        let part = public_projects_part(&gh_repos, &web);
+        let part = public_projects_part(&gh_repos, &web, &[]);
         assert_eq!(
             part,
             LookPart::Succeeded {
@@ -503,16 +556,17 @@ mod tests {
             }
         );
         let web_failed = Err("the web search exited with code 1".to_string());
-        let part = public_projects_part(&gh_repos, &web_failed);
+        let part = public_projects_part(&gh_repos, &web_failed, &[]);
         assert!(matches!(part, LookPart::Succeeded { .. }));
         assert!(part.to_payload().to_string().contains("the web search did not succeed"));
         let both_failed = public_projects_part(
             &Err("gh exited with code 1".to_string()),
             &web_failed,
+            &[],
         );
         assert!(matches!(both_failed, LookPart::NotSucceeded { .. }));
 
-        let missed = public_projects_part(&Ok(Vec::new()), &Ok(WebFindings::default()));
+        let missed = public_projects_part(&Ok(Vec::new()), &Ok(WebFindings::default()), &[]);
         assert_eq!(
             missed,
             LookPart::Succeeded {
@@ -538,7 +592,7 @@ mod tests {
             probe_notes: Vec::new(),
         });
         let web = Ok(findings());
-        let part = taken_names_part("Shelf", &search, &domains, &web);
+        let part = taken_names_part("Shelf", &search, &domains, &web, &[]);
         assert_eq!(
             part,
             LookPart::Succeeded {
@@ -561,6 +615,7 @@ mod tests {
                 probe_notes: Vec::new(),
             }),
             &Ok(WebFindings::default()),
+            &[],
         );
         assert!(part.to_payload().to_string().contains("GitHub repository 'acme/microservice-impact-map'"));
         assert!(part.to_payload().to_string().contains("domain 'microservice-impact-map' at any ending probed: not found"));
@@ -574,6 +629,7 @@ mod tests {
             &Err("gh exited with code 1".to_string()),
             &Err("the host CLI could not reach a resolver".to_string()),
             &Err("the web search exited with code 1".to_string()),
+            &[],
         );
         match part {
             LookPart::NotSucceeded { reason } => {
@@ -586,8 +642,26 @@ mod tests {
     }
 
     #[test]
+    fn web_finds_carry_excerpts_and_failed_reads_become_notes() {
+        let web = Ok(WebFindings {
+            public_projects: vec![WebProject {
+                name: "Regal".into(),
+                url: "https://regal.example".into(),
+                note: "note".into(),
+                excerpt: "libraries on the page".into(),
+            }],
+            product_names: Vec::new(),
+            covered_premises: Vec::new(),
+        });
+        let part = public_projects_part(&Ok(Vec::new()), &web, &["web-reader for 'https://x.example': timeout".into()]);
+        let text = part.to_payload().to_string();
+        assert!(text.contains("page excerpt: libraries on the page"));
+        assert!(text.contains("web-reader for 'https://x.example'"));
+    }
+
+    #[test]
     fn covered_premises_cite_their_provider_and_a_miss_is_not_found() {
-        let part = covered_premises_part(&Ok(findings()));
+        let part = covered_premises_part(&Ok(findings()), &[]);
         assert_eq!(
             part,
             LookPart::Succeeded {
@@ -599,7 +673,7 @@ mod tests {
                 notes: Vec::new(),
             }
         );
-        let miss = covered_premises_part(&Ok(WebFindings::default()));
+        let miss = covered_premises_part(&Ok(WebFindings::default()), &[]);
         assert_eq!(
             miss,
             LookPart::Succeeded {
@@ -608,7 +682,7 @@ mod tests {
                 notes: Vec::new(),
             }
         );
-        let failed = covered_premises_part(&Err("the web search exited with code 1".to_string()));
+        let failed = covered_premises_part(&Err("the web search exited with code 1".to_string()), &[]);
         assert!(matches!(failed, LookPart::NotSucceeded { .. }));
     }
 }

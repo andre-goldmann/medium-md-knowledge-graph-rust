@@ -1,6 +1,6 @@
 # Medium reading
 
-An offline reading of Medium articles saved as Markdown: a graph of articles and the concepts they share, and product ideas grounded in that graph. Markdowner admits new Articles from Medium mail in each mail account into the Article library this reading copies from, and opens every Article link with the opening account. The product owner's standing may also use a live look.
+An offline reading of Medium articles saved as Markdown: a graph of articles and the concepts they share, and product ideas grounded in that graph. Markdowner admits new Articles from Medium mail in each mail account into the Article library on the admitting machine, and opens every Article link with the opening account. The canonical library is the copy this reading opens in place. The graph holds every Article in that canonical library. The product owner's standing may also use a live look.
 
 ## Language
 
@@ -19,7 +19,7 @@ The Google identity of the one Medium session that opens every Article link. It 
 _Avoid_: Gmail account, first account, Medium account
 
 **Article library**:
-The Articles Markdowner has admitted. This reading uses a copy of an Article and does not change it.
+The Articles Markdowner has admitted. Markdowner writes each new Article on the admitting machine. The canonical library is the copy this reading opens in place. This reading does not change an Article. The graph and the Idea artifacts live with the canonical library.
 _Avoid_: corpus, vault, articles folder
 
 **Medium post id**:
@@ -119,7 +119,7 @@ The product owner's judgement of how one Idea compares with the graph, the live 
 _Avoid_: rating, score, verdict
 
 **Live look**:
-The evidence the program gathers for one pass: own repositories, public projects, taken names, and covered premises.
+The evidence the program gathers for one pass: own repositories, public projects, taken names, and covered premises. The web part searches Brave and z.ai, may read pages for excerpts, classifies hits with the named Agent, and falls back to Grok web search only when classification cannot run on gathered hits.
 _Avoid_: rating
 
 **Own repository**:

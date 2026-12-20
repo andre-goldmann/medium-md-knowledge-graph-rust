@@ -43,12 +43,12 @@ pub(crate) fn render_article(page: &ArticlePage, arrival: &Arrival) -> String {
         out.push_str(&format!("- **Lesezeit:** {reading}\n"));
     }
     out.push_str(&format!("- **Medium-Post-ID:** {}\n", page.post_id));
-    let quelle = match arrival.date.as_deref().filter(|value| !value.is_empty()) {
+    let arrival_label = match arrival.date.as_deref().filter(|value| !value.is_empty()) {
         Some(date) if arrival.subject.ends_with(&format!("({date})")) => arrival.subject.clone(),
         Some(date) => format!("{} ({date})", arrival.subject),
         None => arrival.subject.clone(),
     };
-    out.push_str(&format!("- **Quelle (E-Mail):** {quelle}\n\n"));
+    out.push_str(&format!("- **Quelle (E-Mail):** {arrival_label}\n\n"));
     out.push_str(page.body.trim());
     out.push('\n');
     out

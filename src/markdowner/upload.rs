@@ -1,7 +1,7 @@
 //! Upload newly admitted Article files to the backend with the upload token.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -91,7 +91,7 @@ pub fn upload_article_files(
     Ok(uploaded)
 }
 
-/// Upload Article paths from the admitting-PC library using Markdowner state secrets.
+/// Upload Article paths from the Article library using Markdowner state secrets.
 /// An empty path list uploads the files named in `last-admitted.json`. An empty
 /// admit skips upload.
 pub fn upload_from_markdowner(relative_paths: &[String]) -> Result<Vec<String>, String> {

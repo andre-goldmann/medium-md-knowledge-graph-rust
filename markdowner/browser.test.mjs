@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   classifyStoryPage,
   extractArticleBody,
+  htmlToMarkdown,
   isPreviewPage,
   looksSignedOut,
 } from "./browser.mjs";
@@ -24,7 +25,7 @@ const previewCutShort = `
   <p>Member-only story</p>
   <h1>A preview</h1>
   <p>Only the opening paragraph is visible.</p>
-  <div>Become a member to read the rest of this story.</div>
+  <div data-testid="paywall">This story is for members.</div>
 </article>
 `;
 
@@ -41,10 +42,30 @@ test("a short full member-only Article is not a preview", () => {
 test("a page whose body a membership wall cuts short is a preview", () => {
   assert.equal(
     isPreviewPage({
-      articleText: "Member-only story A preview Only the opening paragraph is visible. Become a member to read the rest of this story.",
+      articleText: "Member-only story A preview Only the opening paragraph is visible. This story is for members.",
       articleHtml: previewCutShort,
+      pageHtml: previewCutShort,
     }),
     true,
+  );
+});
+
+test("a full Article that quotes a membership-wall phrase is not a preview", () => {
+  const articleHtml = `
+<article>
+  <h1>Quoting the wall</h1>
+  <p>The banner said become a member to read the rest of this story, and then the Article continued.</p>
+  <p>It still runs through the ending.</p>
+</article>
+`;
+  assert.equal(
+    isPreviewPage({
+      articleText:
+        "Quoting the wall The banner said become a member to read the rest of this story, and then the Article continued. It still runs through the ending.",
+      articleHtml,
+      pageHtml: articleHtml,
+    }),
+    false,
   );
 });
 
@@ -127,6 +148,11 @@ test("a page without an article element is not a Medium Article", () => {
     }).kind,
     "not_article",
   );
+});
+
+test("code in an admitted body keeps less-than and greater-than", () => {
+  const markdown = htmlToMarkdown("<p>Use <code>if a &lt; b &amp;&amp; c &gt; d</code> in the check.</p>");
+  assert.match(markdown, /if a < b && c > d/);
 });
 
 test("a linked membership pitch is dropped and the Article's own Become a member line stays", () => {

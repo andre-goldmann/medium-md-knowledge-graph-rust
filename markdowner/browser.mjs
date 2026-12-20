@@ -95,9 +95,11 @@ export function htmlToMarkdown(html) {
     .replace(/<\/p>/gi, "\n\n")
     .replace(/<[^>]+>/g, "")
     .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
@@ -107,9 +109,12 @@ export function looksSignedOut({ pageHtml = "", articleHtml = "" } = {}) {
 }
 
 export function isPreviewPage({ articleText, articleHtml, pageHtml } = {}) {
-  const haystack = `${articleText || ""}\n${articleHtml || ""}\n${pageHtml || ""}`;
-  if (PREVIEW_CUT.test(haystack)) return true;
-  if (PAYWALL_MARKUP.test(haystack)) return true;
+  const article = `${articleHtml || ""}`;
+  const page = `${pageHtml || ""}`;
+  if (PAYWALL_MARKUP.test(`${article}\n${page}`)) return true;
+  const chrome = page && article ? page.split(article).join("\n") : page;
+  if (PREVIEW_CUT.test(chrome)) return true;
+  if (!article && PREVIEW_CUT.test(`${articleText || ""}\n${page}`)) return true;
   return false;
 }
 

@@ -92,18 +92,44 @@ pub fn upload_article_files(
 }
 
 /// Upload Article paths from the admitting-PC library using Markdowner state secrets.
+/// An empty path list uploads the files named in `last-admitted.json`. An empty
+/// admit skips upload.
 pub fn upload_from_markdowner(relative_paths: &[String]) -> Result<Vec<String>, String> {
+    let paths = super::state::Paths::from_env();
+    let owned;
+    let relative_paths = if relative_paths.is_empty() {
+        owned = super::state::read_last_admitted(&paths.state)?;
+        owned.as_slice()
+    } else {
+        relative_paths
+    };
     if relative_paths.is_empty() {
         return Ok(Vec::new());
     }
-    let paths = super::state::Paths::from_env();
     let config = UploadConfig::from_markdowner_state(&paths.state)?;
-    upload_article_files(&config, &paths.library, relative_paths)
+    let uploaded = upload_article_files(&config, &paths.library, relative_paths)?;
+    super::state::write_last_admitted(&paths.state, &[])?;
+    Ok(uploaded)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn last_admitted_round_trip() {
+        let root = std::env::temp_dir().join(format!("md-admit-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        crate::markdowner::state::write_last_admitted(
+            &root,
+            &["hello-aaaaaaaaaaaa.md".into()],
+        )
+        .unwrap();
+        let names = crate::markdowner::state::read_last_admitted(&root).unwrap();
+        assert_eq!(names, vec!["hello-aaaaaaaaaaaa.md"]);
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn upload_config_reads_state_directory() {

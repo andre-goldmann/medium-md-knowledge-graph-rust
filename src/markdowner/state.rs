@@ -154,3 +154,36 @@ fn read_watermark(path: &Path) -> Result<DateTime<Utc>, String> {
 pub(crate) fn write_last_success(path: &Path, started: DateTime<Local>) -> Result<(), String> {
     fs::write(path, started.with_timezone(&Utc).to_rfc3339()).map_err(|err| err.to_string())
 }
+
+pub fn last_admitted_path(state_dir: &Path) -> PathBuf {
+    state_dir.join("last-admitted.json")
+}
+
+pub fn write_last_admitted(state_dir: &Path, names: &[String]) -> Result<(), String> {
+    fs::create_dir_all(state_dir).map_err(|err| err.to_string())?;
+    let payload = serde_json::json!({ "paths": names });
+    fs::write(
+        last_admitted_path(state_dir),
+        serde_json::to_string_pretty(&payload).map_err(|err| err.to_string())? + "\n",
+    )
+    .map_err(|err| err.to_string())
+}
+
+pub fn read_last_admitted(state_dir: &Path) -> Result<Vec<String>, String> {
+    let path = last_admitted_path(state_dir);
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let text = fs::read_to_string(&path).map_err(|err| err.to_string())?;
+    let value: serde_json::Value = serde_json::from_str(&text).map_err(|err| err.to_string())?;
+    Ok(value
+        .get("paths")
+        .and_then(|paths| paths.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default())
+}

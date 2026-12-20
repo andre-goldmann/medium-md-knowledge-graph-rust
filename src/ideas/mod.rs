@@ -11,7 +11,7 @@ use crate::dates::{self, Day};
 use crate::settings::Settings;
 use crate::window;
 
-mod artifacts;
+pub mod artifacts;
 mod briefs;
 mod client;
 mod evidence;

@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppScreen {
@@ -12,8 +13,13 @@ pub enum AppScreen {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct OfflineCopy {
     pub articles: Vec<OfflineArticle>,
+    pub article_hashes: BTreeMap<String, String>,
+    pub related_reports: BTreeMap<String, String>,
     pub idea_report: String,
-    pub analyzed_json: String,
+    pub idea_report_sha256: String,
+    pub analyzed: Vec<AnalyzedCopy>,
+    pub analyzed_sha256: String,
+    pub graph_sha256: String,
     pub graph_rebuilding: bool,
 }
 
@@ -24,14 +30,12 @@ pub struct OfflineArticle {
     pub body: String,
 }
 
-impl Default for OfflineArticle {
-    fn default() -> Self {
-        Self {
-            path: String::new(),
-            title: String::new(),
-            body: String::new(),
-        }
-    }
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct AnalyzedCopy {
+    pub name: String,
+    pub standing: String,
+    pub project_description: String,
+    pub backlog: String,
 }
 
 impl OfflineCopy {
@@ -54,6 +58,8 @@ pub struct SyncState {
     pub origin: String,
     pub token: String,
     pub last_pull: Option<String>,
+    pub last_error: String,
+    pub waiting: bool,
     pub offline: OfflineCopy,
 }
 
@@ -63,6 +69,8 @@ impl Default for SyncState {
             origin: String::new(),
             token: String::new(),
             last_pull: None,
+            last_error: String::new(),
+            waiting: false,
             offline: OfflineCopy::default(),
         }
     }
@@ -70,16 +78,24 @@ impl Default for SyncState {
 
 impl SyncState {
     fn store_path() -> std::path::PathBuf {
-        std::env::var_os("SAAS_IDEA_GENERATOR_STATE")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| {
-                std::env::temp_dir().join("saas-idea-generator-state.json")
-            })
+        if let Some(path) = std::env::var_os("SAAS_IDEA_GENERATOR_STATE") {
+            return std::path::PathBuf::from(path);
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            return std::path::PathBuf::from(home)
+                .join(".saas-idea-generator")
+                .join("state.json");
+        }
+        std::env::temp_dir().join("saas-idea-generator-state.json")
     }
 
     pub fn persist(&self) {
+        let path = Self::store_path();
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
         if let Ok(text) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(Self::store_path(), text);
+            let _ = std::fs::write(path, text);
         }
     }
 

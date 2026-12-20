@@ -1,10 +1,11 @@
 //! Headless HTTP API for the phone and admitting-PC upload.
 
 pub mod auth;
-mod articles;
+pub(crate) mod articles;
 mod graph;
 mod health;
 mod jobs;
+mod pull;
 mod standing;
 mod state;
 
@@ -20,6 +21,7 @@ use axum::Router;
 pub fn router(state: Arc<ApiState>) -> Router {
     let phone = Router::new()
         .route("/health", get(health::health_phone))
+        .route("/pull", post(pull::pull))
         .route("/articles", get(articles::list_articles))
         .route("/articles/{path}", get(articles::get_article))
         .route("/graph/related/{path}", get(graph::related_report))

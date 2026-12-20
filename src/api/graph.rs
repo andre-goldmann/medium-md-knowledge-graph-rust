@@ -40,13 +40,6 @@ pub async fn related_report(
     State(state): State<Arc<ApiState>>,
     Path(path): Path<String>,
 ) -> Result<String, StatusCode> {
-    if graph_reads_blocked(state.as_ref())? {
-        return Err(StatusCode::SERVICE_UNAVAILABLE);
-    }
-    let currency = gate::check_graph_currency(&state.settings).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    if !currency.current {
-        return Err(StatusCode::SERVICE_UNAVAILABLE);
-    }
     let conn = open_db(state.as_ref())?;
     let top_n = usize::try_from(state.settings.export.related_top_n).unwrap_or(10);
     export::render_report(&conn, &path, top_n).map_err(|_| StatusCode::NOT_FOUND)
@@ -56,31 +49,16 @@ pub async fn search(
     State(state): State<Arc<ApiState>>,
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<Value>, StatusCode> {
-    if graph_reads_blocked(state.as_ref())? {
-        return Err(StatusCode::SERVICE_UNAVAILABLE);
-    }
-    let currency = gate::check_graph_currency(&state.settings).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    if !currency.current {
-        return Err(StatusCode::SERVICE_UNAVAILABLE);
-    }
     let conn = open_db(state.as_ref())?;
     search::search_entry_point(&conn, &query.q, query.limit)
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
-fn graph_reads_blocked(state: &ApiState) -> Result<bool, StatusCode> {
-    Ok(state
-        .graph_rebuilding
-        .lock()
-        .map(|g| *g)
-        .unwrap_or(false))
-}
-
 fn open_db(state: &ApiState) -> Result<rusqlite::Connection, StatusCode> {
-    let path = &state.settings.paths.database_path;
+    let path = state.graph_read_path();
     if !path.exists() {
         return Err(StatusCode::NOT_FOUND);
     }
-    crate::graph_store::connect(path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    crate::graph_store::connect(&path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }

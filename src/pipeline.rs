@@ -642,7 +642,7 @@ fn sha256_text(text: &str) -> String {
     sha256_text_bytes(text.as_bytes())
 }
 
-fn sha256_text_bytes(bytes: &[u8]) -> String {
+pub(crate) fn sha256_text_bytes(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     let mut out = String::with_capacity(digest.len() * 2);
     for byte in digest {

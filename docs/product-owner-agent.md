@@ -26,7 +26,7 @@ Das Programm — nicht der schreibende Agent — sucht und liest:
 
 1. Drei Suchanfragen aus dem Idea-Abschnitt (Name; Pitch+Solution; Solution+MVP+Mentioned projects); fehlende Labels fallen auf den Idea-Namen zurück.
 2. **Brave-place** — Pro Anfrage nacheinander (Idea-Name, dann Pitch+Solution, dann Premises): zuerst Brave Web Search; ist Quota oder Credits verbraucht, oder ein **fallback index**-Key fehlt oder ist unbrauchbar, folgt die Reihenfolge Exa, dann Tavily, dann Firecrawl. Bereits gesammelte Treffer bleiben; die fehlgeschlagene und spätere Anfragen nutzen den nächsten Index. Burst-Rate-Limit: ein Retry auf demselben Index, kein Fallback. Fehlender oder unbrauchbarer Brave-Key, Timeout und leere Ergebnisse sind Notizen (kein Ersatz für fehlendes Brave).
-3. **z.ai** — Anfrage *N* parallel zur brave-place-Anfrage *N* (je zehn Treffer, Timeout zwanzig Sekunden, ein Retry bei Burst-Rate-Limit); z.ai ist nicht Teil der Fallback-Kette.
+3. **z.ai** — Anfrage *N* parallel zur brave-place-Anfrage *N* (je zehn Treffer, Timeout zwanzig Sekunden, ein Retry bei Burst-Rate-Limit oder vorübergehender Nichterreichbarkeit); z.ai ist nicht Teil der Fallback-Kette.
 4. URL-Deduplizierung; doppelte URLs notieren beide Indexe.
 5. Bis zu fünf Seiten mit z.ai web-reader (Standard-API-Key in `zai-standard.env`); Auszug bis fünfhundert Zeichen. Fehlgeschlagene Reads sind Notizen.
 6. Der genannte Agent (`--agent zai` oder `grok`) klassifiziert die Treffer ohne Tools. URLs außerhalb der gesammelten Treffer werden verworfen und notiert.

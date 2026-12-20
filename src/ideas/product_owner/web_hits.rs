@@ -87,7 +87,9 @@ pub fn merge_hits(hits: Vec<RawHit>) -> (Vec<MergedHit>, Vec<String>) {
             );
         }
     }
-    (by_url.into_values().collect(), notes)
+    let mut merged: Vec<MergedHit> = by_url.into_values().collect();
+    merged.sort_by(|left, right| left.url.cmp(&right.url));
+    (merged, notes)
 }
 
 /// The first five http or https URLs to read, by query priority and index

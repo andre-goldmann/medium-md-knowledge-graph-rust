@@ -15,12 +15,20 @@ A Gmail inbox Markdowner reads Medium mail from. Each mail account belongs to it
 _Avoid_: Gmail account, Google account, first account, second account
 
 **Opening account**:
-The Google identity of the one Medium session that opens every Article link. It is the first Google account, and that Medium session holds the membership.
+The Google identity of the one Medium session that opens every Article link. It is the first Google identity, and that Medium session holds the membership.
 _Avoid_: Gmail account, first account, Medium account
 
 **Article library**:
 The Articles Markdowner has admitted. Markdowner writes each new Article on the admitting machine. The canonical library is the copy this reading opens in place. This reading does not change an Article. The graph and the Idea artifacts live with the canonical library.
 _Avoid_: corpus, vault, articles folder
+
+**Library home**:
+The directory named as the canonical library. Articles sit at that root. Generated graph and Idea outputs live in named subfolders of that home.
+_Avoid_: articles folder, data directory
+
+**Root Article scan**:
+The rule that only Markdown Articles directly under the library home, or under `articles/` when no library home is set, are Articles. A nested Markdown Article is not read.
+_Avoid_: recursive scan, walk
 
 **Medium post id**:
 The 12 hex characters that identify an Article. Markdowner admits an Article only when the Article library has none with that id.
@@ -79,7 +87,7 @@ A proposed new project, SaaS, feature, or MCP server, grounded in one or more Ar
 _Avoid_: topic
 
 **Mentioned project**:
-A project, repository, tool, framework, or MCP server named in an Article. It may be a building block of an Idea, and a repository link on it is a URL written in that Article.
+A project, repository, tool, framework, or MCP server named in an Article. It may be part of an Idea, and a repository link on it is a URL written in that Article.
 _Avoid_: building block
 
 **Article brief**:

@@ -139,10 +139,20 @@ fn finish_look(
             notes.extend(drop_notes);
             (Ok(copy_excerpts(findings, &merged)), notes)
         }
-        ClassifyOutcome::AllFindsDropped | ClassifyOutcome::Failed(_) => match grok.look(idea) {
-            Ok(findings) => (Ok(findings), notes),
-            Err(reason) => (Err(reason), notes),
-        },
+        ClassifyOutcome::AllFindsDropped { notes: drop_notes } => {
+            notes.extend(drop_notes);
+            match grok.look(idea) {
+                Ok(findings) => (Ok(findings), notes),
+                Err(reason) => (Err(reason), notes),
+            }
+        }
+        ClassifyOutcome::Failed(reason) => {
+            notes.push(format!("classification failed: {reason}"));
+            match grok.look(idea) {
+                Ok(findings) => (Ok(findings), notes),
+                Err(grok_reason) => (Err(grok_reason), notes),
+            }
+        }
     }
 }
 
@@ -275,5 +285,58 @@ mod tests {
         );
         assert!(result.is_ok());
         assert!(!grok.called.get());
+    }
+
+    struct RecordingGrok {
+        called: std::cell::Cell<bool>,
+    }
+
+    impl WebSearch for RecordingGrok {
+        fn look(&self, _idea: &ReportIdea) -> Result<WebFindings, String> {
+            self.called.set(true);
+            Ok(WebFindings {
+                public_projects: Vec::new(),
+                product_names: Vec::new(),
+                covered_premises: Vec::new(),
+            })
+        }
+    }
+
+    #[test]
+    fn no_hits_falls_back_to_grok() {
+        let grok = RecordingGrok {
+            called: std::cell::Cell::new(false),
+        };
+        let mut client = FakeClient {
+            body: String::new(),
+        };
+        let (result, _) = finish_look(&idea(), Vec::new(), Vec::new(), None, "zai", &mut client, &grok);
+        assert!(result.is_ok());
+        assert!(grok.called.get());
+    }
+
+    #[test]
+    fn dropped_classification_notes_reach_the_standing_and_grok_runs() {
+        let grok = RecordingGrok {
+            called: std::cell::Cell::new(false),
+        };
+        let mut client = FakeClient {
+            body: r#"{"public_projects":[{"name":"X","url":"https://other.example","note":""}],"product_name_in_use":[],"covered_premises":[]}"#.into(),
+        };
+        let hits = vec![RawHit {
+            title: "Regal".into(),
+            url: "https://regal.example".into(),
+            snippet: "snippet".into(),
+            query_kind: QueryKind::IdeaName,
+            index: SearchIndex::Brave,
+            rank: 0,
+        }];
+        let (result, notes) = finish_look(&idea(), hits, Vec::new(), None, "zai", &mut client, &grok);
+        assert!(result.is_ok());
+        assert!(grok.called.get());
+        assert!(
+            notes.iter().any(|note| note.contains("https://other.example")),
+            "{notes:?}"
+        );
     }
 }

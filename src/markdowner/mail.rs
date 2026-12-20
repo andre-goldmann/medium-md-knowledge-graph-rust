@@ -155,7 +155,7 @@ fn medium_mailboxes<T: std::io::Read + std::io::Write>(
     Ok(mailboxes)
 }
 
-fn parse_arrival(
+pub(crate) fn parse_arrival(
     raw: &[u8],
     received: DateTime<Utc>,
     account: MailAccount,

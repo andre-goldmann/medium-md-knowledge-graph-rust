@@ -42,7 +42,7 @@ pub enum ClassifyOutcome {
         notes: Vec<String>,
     },
     /// Every classified find referenced a URL that was not in the hits.
-    AllFindsDropped,
+    AllFindsDropped { notes: Vec<String> },
     Failed(String),
 }
 
@@ -90,7 +90,9 @@ pub fn classify_hits(
         > 0;
     let raw_count = count_raw_findings(&text);
     if !had_any && raw_count > 0 {
-        return ClassifyOutcome::AllFindsDropped;
+        return ClassifyOutcome::AllFindsDropped {
+            notes: dropped_notes,
+        };
     }
     ClassifyOutcome::Ok {
         findings: filtered,

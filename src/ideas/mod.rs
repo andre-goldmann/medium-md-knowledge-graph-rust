@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use rusqlite::{Connection, OpenFlags};
 use serde_json::json;
@@ -413,6 +413,7 @@ mod tests {
     use super::*;
     use crate::pipeline::sha256_file;
     use rusqlite::params;
+    use std::path::PathBuf;
 
     struct FakeClient {
         calls: usize,

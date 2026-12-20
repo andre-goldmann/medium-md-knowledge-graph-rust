@@ -80,13 +80,12 @@ pub async fn upload_article(
         fs::create_dir_all(parent).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     }
     fs::write(&full, &body.markdown).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    trigger_graph_rebuild(state);
+    state.request_graph_rebuild();
     Ok(Json(json!({ "path": safe, "medium_post_id": post_id })))
 }
 
 fn existing_post_id(state: &ApiState, post_id: &str) -> Result<bool, StatusCode> {
     let paths = state.settings.paths.clone();
-    let root = state.articles_root();
     let files = scan_article_paths(&paths).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     for path in files {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -98,26 +97,26 @@ fn existing_post_id(state: &ApiState, post_id: &str) -> Result<bool, StatusCode>
 }
 
 fn sanitize_article_path(path: &str) -> Result<String, StatusCode> {
-    if path.is_empty() || path.contains("..") || path.starts_with('/') {
+    let path = path.replace('\\', "/");
+    if path.is_empty() || path.contains('/') || path.contains("..") {
         return Err(StatusCode::BAD_REQUEST);
     }
-    Ok(path.replace('\\', "/"))
-}
-
-fn trigger_graph_rebuild(state: Arc<ApiState>) {
-    state.snapshot_last_graph();
-    if let Ok(mut flag) = state.graph_rebuilding.lock() {
-        *flag = true;
+    let parsed = std::path::Path::new(&path);
+    if parsed.components().any(|component| {
+        matches!(
+            component,
+            std::path::Component::Prefix(_)
+                | std::path::Component::RootDir
+                | std::path::Component::ParentDir
+                | std::path::Component::CurDir
+        )
+    }) {
+        return Err(StatusCode::BAD_REQUEST);
     }
-    std::thread::spawn(move || {
-        let settings = state.settings.clone();
-        if let Ok(mut encoder) = crate::embed::MiniLm::load(&settings.embeddings) {
-            let _ = crate::pipeline::run_pipeline(&settings, false, &mut encoder);
-        }
-        if let Ok(mut flag) = state.graph_rebuilding.lock() {
-            *flag = false;
-        }
-    });
+    if parsed.file_name().and_then(|name| name.to_str()) != Some(path.as_str()) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    Ok(path)
 }
 
 #[cfg(test)]
@@ -126,7 +125,6 @@ mod tests {
     use crate::api::auth::TokenPair;
     use axum::body::Body;
     use axum::http::Request;
-    use axum::Router;
     use http_body_util::BodyExt;
     use tower::ServiceExt;
 
@@ -141,6 +139,11 @@ mod tests {
                 settings.paths.library_home = Some(root.clone());
                 settings.paths.root_article_scan = true;
                 settings.paths.articles_dir = root.clone();
+                settings.paths.database_path = root.join("data").join("knowledge.db");
+                settings.paths.concepts_dir = root.join("concepts");
+                settings.paths.vault_dir = root.join("vault");
+                settings.paths.embeddings_path = root.join("data").join("embeddings.npy");
+                settings.ideas.output_dir = root.join("local-medium-out");
                 settings
             },
             TokenPair {
@@ -148,6 +151,7 @@ mod tests {
                 upload: "upload".into(),
             },
         ));
+        state.set_rebuild(std::sync::Arc::new(|_| Ok(())));
         let app = crate::api::router(state);
 
         let upload = app
@@ -187,6 +191,29 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(dup.status(), StatusCode::CONFLICT);
+        assert_eq!(
+            std::fs::read_to_string(root.join("hello-aaaaaaaaaaaa.md")).unwrap(),
+            "# Hello\n"
+        );
+
+        let nested = app
+            .clone()
+            .oneshot(
+                Request::post("/articles/upload")
+                    .header("authorization", "Bearer upload")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "path": "data/nested-bbbbbbbbbbbb.md",
+                            "markdown": "# Nested\n"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(nested.status(), StatusCode::BAD_REQUEST);
 
         let list = app
             .clone()
@@ -211,6 +238,7 @@ mod tests {
         assert!(body.contains("hello-aaaaaaaaaaaa.md"));
 
         let phone_upload = app
+            .clone()
             .oneshot(
                 Request::post("/articles/upload")
                     .header("authorization", "Bearer phone")
@@ -221,6 +249,17 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(phone_upload.status(), StatusCode::UNAUTHORIZED);
+
+        let upload_list = app
+            .oneshot(
+                Request::get("/articles")
+                    .header("authorization", "Bearer upload")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(upload_list.status(), StatusCode::UNAUTHORIZED);
 
         let _ = std::fs::remove_dir_all(&root);
     }

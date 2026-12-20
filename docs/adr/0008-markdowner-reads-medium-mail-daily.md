@@ -4,7 +4,7 @@ status: accepted
 
 # Markdowner reads Medium mail daily
 
-Markdowner admits Articles from mail sent by `noreply@medium.com` in the Gmail account. `knowledge markdowner` reads that mail over IMAP, opens each article link in Playwright Chromium inside WSL, and writes a new Markdown Article to the Article library. The run repeats every day at 10:00 Europe/Berlin. A chat session, a pasted arrival email, and a link list are no longer how an Article is admitted.
+Markdowner admits Articles from mail sent by `noreply@medium.com` in a mail account. `knowledge markdowner` reads that mail over IMAP, opens each article link in Playwright Chromium inside WSL, and writes a new Markdown Article to the Article library. The run repeats every day at 10:00 Europe/Berlin. A chat session, a pasted arrival email, and a link list are no longer how an Article is admitted.
 
 ## Considered options
 

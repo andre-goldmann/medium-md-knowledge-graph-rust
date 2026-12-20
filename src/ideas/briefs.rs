@@ -175,6 +175,9 @@ fn load_briefs(output_dir: &Path) -> BTreeMap<String, ArticleBrief> {
                 .map(|items| items.iter().filter_map(BuildingBlock::from_value).collect())
                 .unwrap_or_default(),
         };
+        if brief.paraphrase.trim().is_empty() {
+            continue;
+        }
         result.insert(brief.path.clone(), brief);
     }
     result

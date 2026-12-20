@@ -1,4 +1,4 @@
-//! Headless HTTP API for the phone and admitting-PC upload.
+//! Headless HTTP API for the phone and Article library upload.
 
 pub mod auth;
 pub(crate) mod articles;
@@ -62,7 +62,6 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
-    use http_body_util::BodyExt;
     use tower::ServiceExt;
 
     use crate::settings::Settings;
@@ -82,17 +81,6 @@ mod tests {
                 upload: "upload-secret".into(),
             },
         ))
-    }
-
-    async fn body_string(body: Body) -> String {
-        String::from_utf8(
-            body.collect()
-                .await
-                .unwrap()
-                .to_bytes()
-                .to_vec(),
-        )
-        .unwrap()
     }
 
     #[tokio::test]

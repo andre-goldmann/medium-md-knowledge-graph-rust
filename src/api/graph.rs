@@ -29,10 +29,16 @@ pub async fn graph_status(State(state): State<Arc<ApiState>>) -> Result<Json<Val
         .map(|g| *g)
         .unwrap_or(false);
     let currency = gate::check_graph_currency(&state.settings).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let error = state
+        .graph_rebuild_error
+        .lock()
+        .ok()
+        .and_then(|slot| slot.clone());
     Ok(Json(json!({
         "current": currency.current && !rebuilding,
         "rebuilding": rebuilding,
         "reasons": currency.reasons,
+        "error": error,
     })))
 }
 
@@ -61,4 +67,110 @@ fn open_db(state: &ApiState) -> Result<rusqlite::Connection, StatusCode> {
         return Err(StatusCode::NOT_FOUND);
     }
     crate::graph_store::connect(&path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::auth::TokenPair;
+    use axum::body::Body;
+    use axum::http::Request;
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    fn graph_state(root: &std::path::Path) -> Arc<ApiState> {
+        let mut settings = crate::settings::Settings::default();
+        settings.paths.library_home = Some(root.to_path_buf());
+        settings.paths.root_article_scan = true;
+        settings.paths.articles_dir = root.to_path_buf();
+        settings.paths.database_path = root.join("data").join("knowledge.db");
+        settings.ideas.output_dir = root.join("local-medium-out");
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        Arc::new(ApiState::new(
+            settings,
+            TokenPair {
+                phone: "phone".into(),
+                upload: "upload".into(),
+            },
+        ))
+    }
+
+    #[tokio::test]
+    async fn graph_status_reports_a_missing_graph() {
+        let root = std::env::temp_dir().join(format!("api-graph-status-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("hello-aaaaaaaaaaaa.md"), "# Hello\n").unwrap();
+        let app = crate::api::router(graph_state(&root));
+        let resp = app
+            .oneshot(
+                Request::get("/graph/status")
+                    .header("authorization", "Bearer phone")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["current"], false);
+        assert_eq!(body["rebuilding"], false);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn article_markdown_stays_readable_when_the_graph_is_missing() {
+        let root = std::env::temp_dir().join(format!("api-graph-article-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("hello-aaaaaaaaaaaa.md"), "# Hello\n").unwrap();
+        let app = crate::api::router(graph_state(&root));
+        let related = app
+            .clone()
+            .oneshot(
+                Request::get("/graph/related/hello-aaaaaaaaaaaa.md")
+                    .header("authorization", "Bearer phone")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(related.status(), StatusCode::NOT_FOUND);
+        let article = app
+            .oneshot(
+                Request::get("/articles/hello-aaaaaaaaaaaa.md")
+                    .header("authorization", "Bearer phone")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(article.status(), StatusCode::OK);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn graph_status_reports_rebuilding() {
+        let root = std::env::temp_dir().join(format!("api-graph-rebuild-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let state = graph_state(&root);
+        *state.graph_rebuilding.lock().unwrap() = true;
+        let app = crate::api::router(state);
+        let resp = app
+            .oneshot(
+                Request::get("/graph/status")
+                    .header("authorization", "Bearer phone")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["rebuilding"], true);
+        assert_eq!(body["current"], false);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

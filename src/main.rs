@@ -93,7 +93,7 @@ enum Command {
     Markdowner,
     /// Upload newly admitted Article files to the backend (Markdowner stays unaware)
     UploadArticles {
-        /// Article paths relative to the Markdowner library
+        /// Article paths relative to the Article library
         paths: Vec<String>,
     },
     /// Headless HTTP API for the phone and upload token

@@ -21,6 +21,7 @@ pub(crate) enum PageOutcome {
     Preview,
     Untitled,
     NotArticle,
+    SignedOut,
 }
 
 pub(crate) trait Browser {
@@ -149,6 +150,7 @@ impl Browser for PlaywrightBrowser {
             Some("preview") => Ok(PageOutcome::Preview),
             Some("untitled") => Ok(PageOutcome::Untitled),
             Some("not_article") => Ok(PageOutcome::NotArticle),
+            Some("signed_out") => Ok(PageOutcome::SignedOut),
             _ => Err(format!("Playwright helper returned no page kind for {url}")),
         }
     }

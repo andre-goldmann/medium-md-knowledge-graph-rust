@@ -147,6 +147,10 @@ pub(crate) fn run_with(
                 Ok(PageOutcome::Untitled) => {
                     log.line(&format!("Untitled, not admitted: {url}"))?;
                 }
+                Ok(PageOutcome::SignedOut) => {
+                    log.line("Medium sign-in failed. Nothing new was written.")?;
+                    return Ok(1);
+                }
                 Ok(PageOutcome::Article(page)) => {
                     if known.contains(&page.post_id) {
                         log.line(&format!("Already admitted: {}", page.post_id))?;
@@ -606,6 +610,37 @@ mod tests {
         assert!(paths.library.join("hello-world-aaaaaaaaaaaa.md").exists());
         assert!(!paths.last_success.exists());
         assert!(paths.last_success_two.exists());
+    }
+
+    #[test]
+    fn a_signed_out_page_writes_no_article() {
+        let mut paths = temp_paths();
+        write_secrets(&paths);
+        paths.mail_fixture = Some(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/markdowner/one.eml"),
+        );
+        paths.mail_fixture_two = Some(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/markdowner/empty.eml"),
+        );
+        let url = "https://medium.com/@writer/hello-world-aaaaaaaaaaaa";
+        let mut browser = FakeBrowser::new(vec![(url.into(), PageOutcome::SignedOut)]);
+        let mut mail = live_mail(&paths);
+        let code = run_with(&paths, &mut browser, &mut mail, false).unwrap();
+        assert_eq!(code, 1);
+        assert!(std::fs::read_dir(&paths.library).unwrap().next().is_none());
+        assert!(!paths.last_success.exists());
+        assert!(!paths.last_success_two.exists());
+        let log = std::fs::read_dir(&paths.logs)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let text = std::fs::read_to_string(log).unwrap();
+        assert!(
+            text.contains("Medium sign-in failed. Nothing new was written."),
+            "{text}"
+        );
     }
 
     #[test]

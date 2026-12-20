@@ -8,8 +8,9 @@ let interactive = false;
 
 const PREVIEW_CUT =
   /become a member to read(?: the rest(?: of this story)?)?|this story is for members only|get unlimited access to this story/i;
-const MEMBERSHIP_PITCH =
-  /(?:^|\n)\s*(?:get unlimited access|become a member|upgrade to (?:read|continue)|sign up to (?:read|continue)|already a member\?).*$/gim;
+const SIGNED_OUT_CHROME = /\/m\/signin(?:[/?#"']|$)/i;
+const PAYWALL_MARKUP =
+  /data-testid=["']paywall["']|class=["'][^"']*paywall|meteredContent|membership-wall/i;
 
 function reply(payload) {
   process.stdout.write(`${JSON.stringify(payload)}\n`);
@@ -101,14 +102,72 @@ export function htmlToMarkdown(html) {
     .trim();
 }
 
-export function isPreviewPage({ articleText, articleHtml }) {
-  const haystack = `${articleText || ""}\n${articleHtml || ""}`;
-  return PREVIEW_CUT.test(haystack);
+export function looksSignedOut({ pageHtml = "", articleHtml = "" } = {}) {
+  return SIGNED_OUT_CHROME.test(`${pageHtml}\n${articleHtml}`);
+}
+
+export function isPreviewPage({ articleText, articleHtml, pageHtml } = {}) {
+  const haystack = `${articleText || ""}\n${articleHtml || ""}\n${pageHtml || ""}`;
+  if (PREVIEW_CUT.test(haystack)) return true;
+  if (PAYWALL_MARKUP.test(haystack)) return true;
+  return false;
+}
+
+function isMembershipPitchLine(line) {
+  const trimmed = line.trim();
+  if (!trimmed) return false;
+  if (
+    /^\[(?:Become a member|Get unlimited access|Upgrade to (?:read|continue)|Sign up to (?:read|continue)|Already a member\??)[^\]]*\]\([^)]+\)$/i.test(
+      trimmed,
+    )
+  ) {
+    return true;
+  }
+  return /^(?:Get unlimited access\.?\s*)?(?:Become a member\.?)?$|^(?:Upgrade to (?:read|continue)|Sign up to (?:read|continue)|Already a member\??)\.?$/i.test(
+    trimmed,
+  ) && /member|unlimited access|upgrade to|sign up to/i.test(trimmed);
 }
 
 export function extractArticleBody(html) {
   const markdown = htmlToMarkdown(html);
-  return markdown.replace(MEMBERSHIP_PITCH, "").replace(/\n{3,}/g, "\n\n").trim();
+  return markdown
+    .split("\n")
+    .filter((line) => !isMembershipPitchLine(line))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export function classifyStoryPage({
+  finalUrl,
+  title,
+  pageHtml = "",
+  articleText = "",
+  articleHtml = "",
+  hasArticleElement = false,
+} = {}) {
+  let host = "";
+  try {
+    host = new URL(finalUrl).hostname;
+  } catch {
+    return { kind: "not_article" };
+  }
+  if (!host.endsWith("medium.com") || !postIdFromUrl(finalUrl)) {
+    return { kind: "not_article" };
+  }
+  if (looksSignedOut({ pageHtml, articleHtml })) {
+    return { kind: "signed_out" };
+  }
+  if (!title) {
+    return { kind: "untitled" };
+  }
+  if (!hasArticleElement) {
+    return { kind: "not_article" };
+  }
+  if (isPreviewPage({ articleText, articleHtml, pageHtml })) {
+    return { kind: "preview" };
+  }
+  return { kind: "article" };
 }
 
 async function openArticle(url) {
@@ -124,21 +183,28 @@ async function openArticle(url) {
     return { ok: true, kind: "not_article" };
   }
   const title = (await page.locator("h1").first().textContent().catch(() => ""))?.trim() || "";
-  if (!title) {
-    return { ok: true, kind: "untitled" };
-  }
   const snapshot = await page.evaluate(() => {
     const article = document.querySelector("article");
     return {
+      pageHtml: document.documentElement ? document.documentElement.outerHTML : "",
       articleText: article ? article.innerText : "",
       articleHtml: article ? article.innerHTML : "",
+      hasArticleElement: Boolean(article),
     };
   });
-  if (isPreviewPage(snapshot)) {
-    return { ok: true, kind: "preview" };
+  const classified = classifyStoryPage({
+    finalUrl,
+    title,
+    pageHtml: snapshot.pageHtml,
+    articleText: snapshot.articleText,
+    articleHtml: snapshot.articleHtml,
+    hasArticleElement: snapshot.hasArticleElement,
+  });
+  if (classified.kind !== "article") {
+    return { ok: true, kind: classified.kind };
   }
   const extracted = await page.evaluate(() => {
-    const article = document.querySelector("article") || document.body;
+    const article = document.querySelector("article");
     const author =
       document.querySelector('meta[name="author"]')?.getAttribute("content") ||
       document.querySelector('a[data-testid="authorName"]')?.textContent ||
@@ -154,7 +220,7 @@ async function openArticle(url) {
       published: time,
       reading,
       canonical,
-      html: article.innerHTML,
+      html: article ? article.innerHTML : "",
     };
   });
   return {

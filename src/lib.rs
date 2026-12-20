@@ -17,6 +17,7 @@
 //! shortcuts. Agent tools stay off until `features.phase4_agent_tools` is set.
 
 pub mod agent;
+pub mod api;
 pub mod candidates;
 pub mod chunk;
 pub mod combination;

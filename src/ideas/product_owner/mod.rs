@@ -23,7 +23,7 @@ mod idea_queries;
 mod indexed_web;
 mod live_look;
 mod markdowner_secrets;
-mod memory;
+pub mod memory;
 mod model;
 mod prompts;
 mod report;

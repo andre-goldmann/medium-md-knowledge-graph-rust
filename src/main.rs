@@ -91,6 +91,17 @@ enum Command {
     },
     /// Admit new Articles from Medium mail into the Article library
     Markdowner,
+    /// Upload newly admitted Article files to the backend (Markdowner stays unaware)
+    UploadArticles {
+        /// Article paths relative to the Markdowner library
+        paths: Vec<String>,
+    },
+    /// Headless HTTP API for the phone and upload token
+    Serve {
+        /// Listen address (localhost only in production)
+        #[arg(long, default_value = "127.0.0.1:8787")]
+        bind: String,
+    },
 }
 
 fn main() -> ExitCode {
@@ -108,8 +119,16 @@ fn run(cli: Cli) -> Result<u8, String> {
     if matches!(cli.command, Command::Markdowner) {
         return knowledge::markdowner::run();
     }
+    if let Command::UploadArticles { paths } = &cli.command {
+        let uploaded = knowledge::markdowner::upload::upload_from_markdowner(paths)?;
+        for path in &uploaded {
+            println!("uploaded {path}");
+        }
+        return Ok(0);
+    }
     let settings = load_settings(&cli.config)?;
     match cli.command {
+        Command::Serve { bind } => serve_command(&settings, &bind),
         Command::Verify { pairs } => verify_command(&settings, &pairs),
         Command::Run { force } => run_command(&settings, force),
         Command::Report { article } => report_command(&settings, &article),
@@ -128,7 +147,23 @@ fn run(cli: Cli) -> Result<u8, String> {
             owner,
         } => product_owner_command(&settings, &agent, &idea, &owner),
         Command::Markdowner => unreachable!("markdowner returns before settings load"),
+        Command::UploadArticles { .. } => unreachable!("upload returns before settings load"),
     }
+}
+
+fn serve_command(settings: &knowledge::Settings, bind: &str) -> Result<u8, String> {
+    use std::net::SocketAddr;
+    use std::sync::Arc;
+
+    let addr: SocketAddr = bind
+        .parse()
+        .map_err(|_| format!("invalid bind address '{bind}'"))?;
+    let tokens = knowledge::api::auth::load_tokens_from_env()?;
+    let state = Arc::new(knowledge::api::ApiState::new(settings.clone(), tokens));
+    let runtime = tokio::runtime::Runtime::new()
+        .map_err(|err| format!("failed to start async runtime: {err}"))?;
+    runtime.block_on(knowledge::api::serve(addr, state))?;
+    Ok(0)
 }
 
 fn run_command(settings: &knowledge::Settings, force: bool) -> Result<u8, String> {

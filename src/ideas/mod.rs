@@ -16,7 +16,7 @@ mod briefs;
 mod client;
 mod evidence;
 mod filter;
-mod gate;
+pub mod gate;
 mod history;
 mod model;
 pub mod product_owner;

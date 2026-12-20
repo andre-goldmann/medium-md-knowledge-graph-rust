@@ -27,6 +27,7 @@ pub mod eval;
 pub mod export;
 pub mod graph_store;
 pub mod ideas;
+pub mod library_home;
 pub mod markdowner;
 pub mod parse;
 pub mod pipeline;

@@ -63,7 +63,11 @@ pub fn run_pass(
     live_look: &mut dyn LiveLook,
 ) -> Result<u8, String> {
     let output_dir = settings.ideas.output_dir.clone();
-    super::reject_output_dir(&output_dir, &settings.paths.articles_dir)?;
+    super::reject_output_dir(
+        &output_dir,
+        &settings.paths.articles_dir,
+        settings.paths.library_home.as_deref(),
+    )?;
     memory::with_output_lock(&output_dir, || {
         run_pass_locked(settings, request, client, live_look)
     })

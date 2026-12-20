@@ -99,6 +99,7 @@ pub fn write_all(conn: &Connection, settings: &Settings) -> Result<ExportStats, 
     let reports_dir = export_related_dir(settings);
     ensure_export_paths_safe(
         &settings.paths.articles_dir,
+        settings.paths.library_home.as_deref(),
         &[
             settings.paths.concepts_dir.as_path(),
             reports_dir.as_path(),
@@ -1170,7 +1171,23 @@ fn collect_markdown(directory: &Path, recursive: bool, files: &mut Vec<PathBuf>)
     Ok(())
 }
 
-fn ensure_export_paths_safe(articles_dir: &Path, outputs: &[&Path]) -> Result<(), String> {
+fn ensure_export_paths_safe(
+    articles_dir: &Path,
+    library_home: Option<&Path>,
+    outputs: &[&Path],
+) -> Result<(), String> {
+    if let Some(home) = library_home {
+        for output in outputs {
+            if !crate::library_home::is_allowed_generated_location(output, home, articles_dir) {
+                return Err(format!(
+                    "Export path '{}' must be a generated subfolder of the library home '{}', not the Article root.",
+                    output.display(),
+                    home.display()
+                ));
+            }
+        }
+        return Ok(());
+    }
     let source = resolve_path(articles_dir)?;
     for output in outputs {
         let target = resolve_path(output)?;
@@ -1274,7 +1291,8 @@ mod tests {
         let root = scratch("overlap");
         let articles = root.join("articles");
         fs::create_dir_all(articles.join("nested")).unwrap();
-        let error = ensure_export_paths_safe(&articles, &[articles.join("nested").as_path()]).unwrap_err();
+        let error = ensure_export_paths_safe(&articles, None, &[articles.join("nested").as_path()])
+            .unwrap_err();
         assert!(error.contains("cannot reside inside articles_dir"));
         let _ = fs::remove_dir_all(&root);
     }

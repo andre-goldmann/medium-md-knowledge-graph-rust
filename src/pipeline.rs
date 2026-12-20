@@ -60,7 +60,7 @@ pub fn run_pipeline(
     )?;
     let matchers = vocab::build_matchers(&vocabulary)?;
     let alias_index = vocab::build_alias_index(&vocabulary);
-    let files = scan_articles(articles_dir, &settings.paths.exclude_dirs)?;
+    let files = crate::library_home::scan_article_paths(&settings.paths)?;
     let mut hashes = BTreeMap::new();
     for path in &files {
         let rel = rel_path(articles_dir, path);
@@ -502,6 +502,39 @@ fn normalize_dim(row: &[f32]) -> Vec<f32> {
     out.resize(EMBEDDING_DIM, 0.0);
     out.truncate(EMBEDDING_DIM);
     out
+}
+
+/// Article Markdown files directly under `dir` (no subfolders).
+pub(crate) fn scan_root_articles(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut files = Vec::new();
+    let entries = fs::read_dir(dir).map_err(|err| {
+        format!(
+            "failed to read articles directory '{}': {err}",
+            dir.display()
+        )
+    })?;
+    for entry in entries {
+        let entry = entry.map_err(|err| {
+            format!(
+                "failed to read entry under '{}': {err}",
+                dir.display()
+            )
+        })?;
+        let path = entry.path();
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with('.') {
+            continue;
+        }
+        if path.is_dir() {
+            continue;
+        }
+        if path.extension().and_then(|ext| ext.to_str()) == Some("md") {
+            files.push(path);
+        }
+    }
+    files.sort();
+    Ok(files)
 }
 
 pub(crate) fn scan_articles(dir: &Path, exclude: &[String]) -> Result<Vec<PathBuf>, String> {

@@ -3,6 +3,8 @@
 # (articles/evals/labeled-pairs.yaml) following the corrected-vault study.
 
 paths:
+  # When set, Articles live at this root and generated outputs use named subfolders here.
+  # library_home: /mnt/c/Users/andre/workspace/medium
   articles_dir: articles
   concepts_dir: concepts
   # Standalone Obsidian vault written by the export stage (article notes,

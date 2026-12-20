@@ -1,7 +1,8 @@
 //! Pipeline settings loaded from `config/settings.yaml`.
 //!
-//! Relative paths stay relative. The CLI resolves them against the working
-//! directory, the same way the Python loader does. Unknown keys are ignored.
+//! Relative paths stay relative unless `paths.library_home` is set. The CLI
+//! resolves them against the working directory, the same way the Python loader
+//! does. Unknown keys are ignored.
 
 use std::fs;
 use std::path::{Path, PathBuf};

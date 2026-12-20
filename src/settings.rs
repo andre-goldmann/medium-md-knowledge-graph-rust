@@ -24,6 +24,10 @@ pub struct Settings {
 
 #[derive(Clone, Debug)]
 pub struct PathsSettings {
+    /// When set, Articles live at this root and generated outputs use subfolders here.
+    pub library_home: Option<PathBuf>,
+    /// When true, only `*.md` files directly under `articles_dir` are Articles.
+    pub root_article_scan: bool,
     pub articles_dir: PathBuf,
     pub concepts_dir: PathBuf,
     pub vault_dir: PathBuf,
@@ -127,6 +131,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             paths: PathsSettings {
+                library_home: None,
+                root_article_scan: false,
                 articles_dir: PathBuf::from("articles"),
                 concepts_dir: PathBuf::from("concepts"),
                 vault_dir: PathBuf::from("vault"),
@@ -213,6 +219,7 @@ struct RawSettings {
 
 #[derive(Debug, Default, Deserialize)]
 struct RawPaths {
+    library_home: Option<PathBuf>,
     articles_dir: Option<PathBuf>,
     concepts_dir: Option<PathBuf>,
     vault_dir: Option<PathBuf>,
@@ -324,17 +331,12 @@ struct RawIdeas {
     request_timeout_seconds: Option<u64>,
 }
 
-pub fn load_settings(path: &Path) -> Result<Settings, String> {
-    let text = fs::read_to_string(path)
-        .map_err(|err| format!("failed to read settings '{}': {err}", path.display()))?;
-    let raw: RawSettings = serde_yaml::from_str(&text)
-        .map_err(|err| format!("failed to parse settings '{}': {err}", path.display()))?;
-    Ok(from_raw(raw))
-}
-
 fn from_raw(raw: RawSettings) -> Settings {
     let mut settings = Settings::default();
     if let Some(paths) = raw.paths {
+        if let Some(home) = paths.library_home {
+            settings.paths.library_home = Some(home);
+        }
         assign_path(&mut settings.paths.articles_dir, paths.articles_dir);
         assign_path(&mut settings.paths.concepts_dir, paths.concepts_dir);
         assign_path(&mut settings.paths.vault_dir, paths.vault_dir);
@@ -473,6 +475,16 @@ fn from_raw(raw: RawSettings) -> Settings {
         );
     }
     settings
+}
+
+pub fn load_settings(path: &Path) -> Result<Settings, String> {
+    let text = fs::read_to_string(path)
+        .map_err(|err| format!("failed to read settings '{}': {err}", path.display()))?;
+    let raw: RawSettings = serde_yaml::from_str(&text)
+        .map_err(|err| format!("failed to parse settings '{}': {err}", path.display()))?;
+    let mut settings = from_raw(raw);
+    crate::library_home::finalize_library_home(&mut settings);
+    Ok(settings)
 }
 
 fn assign<T>(slot: &mut T, value: Option<T>) {

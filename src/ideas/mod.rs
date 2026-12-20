@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OpenFlags};
 use serde_json::json;
@@ -16,7 +16,7 @@ mod briefs;
 mod client;
 mod evidence;
 mod filter;
-mod gate;
+pub mod gate;
 mod history;
 mod model;
 pub mod product_owner;
@@ -41,7 +41,11 @@ pub fn run_ideas(
     client: &mut dyn ModelClient,
 ) -> Result<u8, String> {
     let output_dir = settings.ideas.output_dir.clone();
-    reject_output_dir(&output_dir, &settings.paths.articles_dir)?;
+    reject_output_dir(
+        &output_dir,
+        &settings.paths.articles_dir,
+        settings.paths.library_home.as_deref(),
+    )?;
     let currency = gate::check_graph_currency(settings)?;
     if !currency.current {
         return Err(gate::format_currency_error(&currency));
@@ -346,10 +350,25 @@ fn outside_rows(
         .collect()
 }
 
-fn reject_output_dir(output_dir: &Path, articles_dir: &Path) -> Result<(), String> {
-    let output = lexical_absolute(output_dir);
-    let articles = lexical_absolute(articles_dir);
-    if output == articles || articles.components().count() < output.components().count() && output.starts_with(&articles)
+fn reject_output_dir(
+    output_dir: &Path,
+    articles_dir: &Path,
+    library_home: Option<&Path>,
+) -> Result<(), String> {
+    if let Some(home) = library_home {
+        if crate::library_home::is_allowed_generated_location(output_dir, home, articles_dir) {
+            return Ok(());
+        }
+        return Err(format!(
+            "The Idea output directory '{}' must be a generated subfolder of the library home '{}', not the Article root.",
+            output_dir.display(),
+            home.display()
+        ));
+    }
+    let output = crate::library_home::lexical_absolute(output_dir);
+    let articles = crate::library_home::lexical_absolute(articles_dir);
+    if output == articles
+        || articles.components().count() < output.components().count() && output.starts_with(&articles)
     {
         return Err(format!(
             "The Idea output directory '{}' must be outside the articles directory '{}'.",
@@ -358,25 +377,6 @@ fn reject_output_dir(output_dir: &Path, articles_dir: &Path) -> Result<(), Strin
         ));
     }
     Ok(())
-}
-
-fn lexical_absolute(path: &Path) -> PathBuf {
-    let absolute = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")).join(path)
-    };
-    let mut out = PathBuf::new();
-    for component in absolute.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
 }
 
 fn report_empty_filter(filter_result: &filter::ConceptFilterResult, articles: &[gate::GraphArticle]) {

@@ -45,7 +45,7 @@ pub fn check_graph_currency(settings: &Settings) -> Result<GraphCurrency, String
     let state = load_state(&conn)?;
     let mut reasons = Vec::new();
     let mut disk_hashes = std::collections::BTreeMap::new();
-    let scanned = scan_articles(&settings.paths.articles_dir, &settings.paths.exclude_dirs)?;
+    let scanned = crate::library_home::scan_article_paths(&settings.paths)?;
     for path in scanned {
         disk_hashes.insert(rel_path(&settings.paths.articles_dir, &path), sha256_file(&path)?);
     }

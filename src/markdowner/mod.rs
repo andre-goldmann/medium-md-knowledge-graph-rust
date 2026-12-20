@@ -4,7 +4,8 @@ mod article;
 mod browser;
 mod links;
 mod mail;
-mod state;
+pub(crate) mod state;
+pub mod upload;
 
 use std::collections::HashSet;
 use std::io::{self, IsTerminal};
@@ -17,6 +18,11 @@ use browser::{Browser, PageOutcome, PlaywrightBrowser};
 use links::{post_id_from_url, should_open};
 use mail::{ArrivalMail, LiveMailReader, MailAccount, MailReader};
 use state::{Lock, Paths, RunLog};
+
+/// Medium post id from an Article Markdown filename.
+pub fn medium_post_id_from_filename(name: &str) -> Option<String> {
+    links::post_id_from_filename(name)
+}
 
 pub fn run() -> Result<u8, String> {
     let paths = Paths::from_env();

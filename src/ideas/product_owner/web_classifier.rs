@@ -156,6 +156,7 @@ fn query_kind_label(kind: super::idea_queries::QueryKind) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ideas::product_owner::web_hits::SearchIndex;
     use crate::ideas::product_owner::web_search::WebProject;
 
     #[test]
@@ -165,7 +166,7 @@ mod tests {
             url: "https://regal.example".into(),
             snippet: String::new(),
             query_kind: super::super::idea_queries::QueryKind::IdeaName,
-            indexes: vec![super::super::web_hits::SearchIndex::Brave],
+            indexes: vec![SearchIndex::Brave],
             excerpt: String::new(),
         }];
         let mut client = FakeClassifyClient {

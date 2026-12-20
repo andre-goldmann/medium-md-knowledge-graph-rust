@@ -1,22 +1,29 @@
-//! Gather Brave and z.ai hits, read top pages, classify them, and fall back
+//! Gather Brave-place and z.ai hits, read top pages, classify them, and fall back
 //! to Grok web search when needed.
 
-use std::sync::{Arc, Mutex};
-
-use super::brave_api::{BraveClient, BraveSearch};
-use super::idea_queries::{build_queries, IdeaQuery};
-use super::markdowner_secrets::{brave_api_key, zai_standard_api_key};
+use super::brave_api::BraveClient;
+use super::brave_place::{gather_paired_hits, BravePlaceClients};
+use super::exa_api::ExaClient;
+use super::firecrawl_api::FirecrawlClient;
+use super::idea_queries::build_queries;
+use super::markdowner_secrets::{
+    brave_api_key, exa_api_key, firecrawl_api_key, tavily_api_key, zai_standard_api_key,
+};
 use super::report::ReportIdea;
+use super::tavily_api::TavilyClient;
 use super::web_classifier::{classify_hits, ClassifyOutcome};
 use super::web_hits::{
     attach_excerpts, merge_hits, urls_to_read, MergedHit, RawHit,
 };
 use super::web_search::{GrokSearch, WebFindings, WebSearch};
-use super::zai_api::{PageRead, ZaiClient, ZaiWebReader, ZaiWebSearch};
+use super::zai_api::{PageRead, ZaiClient, ZaiWebReader};
 use crate::ideas::client::ModelClient;
 
 pub struct IndexedWebLook {
     brave: Option<BraveClient>,
+    exa: Option<ExaClient>,
+    tavily: Option<TavilyClient>,
+    firecrawl: Option<FirecrawlClient>,
     zai: Option<ZaiClient>,
     grok: GrokSearch,
 }
@@ -25,6 +32,9 @@ impl IndexedWebLook {
     pub fn from_settings(settings: &crate::settings::Settings) -> Self {
         Self {
             brave: BraveClient::from_key(brave_api_key()),
+            exa: ExaClient::from_key(exa_api_key()),
+            tavily: TavilyClient::from_key(tavily_api_key()),
+            firecrawl: FirecrawlClient::from_key(firecrawl_api_key()),
             zai: ZaiClient::from_key(zai_standard_api_key()),
             grok: GrokSearch::from_settings(settings),
         }
@@ -38,94 +48,54 @@ impl IndexedWebLook {
     ) -> (Result<WebFindings, String>, Vec<String>) {
         let queries = build_queries(idea);
         let (raw_hits, gather_notes) = self.gather_hits(&queries);
-        if raw_hits.is_empty() {
-            return (self.grok.look(idea), gather_notes);
-        }
-        let urls = urls_to_read(&raw_hits);
-        let (reads, read_notes) = self.read_urls(&urls);
-        let (mut merged, merge_notes) = merge_hits(raw_hits);
-        let mut notes = gather_notes;
-        notes.extend(merge_notes);
-        notes.extend(read_notes);
-        apply_reads(&mut merged, &reads);
-        match classify_hits(idea, &merged, agent, client) {
-            ClassifyOutcome::Ok {
-                findings,
-                notes: drop_notes,
-            } => {
-                notes.extend(drop_notes);
-                (Ok(copy_excerpts(findings, &merged)), notes)
-            }
-            ClassifyOutcome::AllFindsDropped | ClassifyOutcome::Failed(_) => {
-                match self.grok.look(idea) {
-                    Ok(findings) => (Ok(findings), notes),
-                    Err(reason) => (Err(reason), notes),
-                }
-            }
-        }
-    }
-
-    fn gather_hits(&self, queries: &[IdeaQuery; 3]) -> (Vec<RawHit>, Vec<String>) {
-        let notes = Arc::new(Mutex::new(Vec::new()));
-        let hits = Arc::new(Mutex::new(Vec::new()));
-        std::thread::scope(|scope| {
-            for query in queries {
-                if let Some(brave) = &self.brave {
-                    let notes = Arc::clone(&notes);
-                    let hits = Arc::clone(&hits);
-                    let text = query.text.clone();
-                    let kind = query.kind;
-                    scope.spawn(move || match brave.search(&text, kind) {
-                        Ok(batch) => hits.lock().unwrap().extend(batch),
-                        Err(reason) => notes
-                            .lock()
-                            .unwrap()
-                            .push(format!("Brave query '{}': {reason}", text)),
-                    });
-                }
-                if let Some(zai) = &self.zai {
-                    let notes = Arc::clone(&notes);
-                    let hits = Arc::clone(&hits);
-                    let text = query.text.clone();
-                    let kind = query.kind;
-                    scope.spawn(move || match zai.search(&text, kind) {
-                        Ok(batch) => hits.lock().unwrap().extend(batch),
-                        Err(reason) => notes
-                            .lock()
-                            .unwrap()
-                            .push(format!("z.ai query '{}': {reason}", text)),
-                    });
-                }
-            }
-        });
-        if self.brave.is_none() {
-            notes
-                .lock()
-                .unwrap()
-                .push("Brave Web Search: no API key in the Markdowner secrets directory".into());
-        }
-        if self.zai.is_none() {
-            notes
-                .lock()
-                .unwrap()
-                .push("z.ai web-search: no Standard API key in the Markdowner secrets directory".into());
-        }
-        (
-            Arc::try_unwrap(hits).unwrap().into_inner().unwrap(),
-            Arc::try_unwrap(notes).unwrap().into_inner().unwrap(),
+        finish_look(
+            idea,
+            raw_hits,
+            gather_notes,
+            self.zai.as_ref(),
+            agent,
+            client,
+            &self.grok,
         )
     }
 
+    fn gather_hits(&self, queries: &[super::idea_queries::IdeaQuery; 3]) -> (Vec<RawHit>, Vec<String>) {
+        let clients = BravePlaceClients {
+            brave: self
+                .brave
+                .as_ref()
+                .map(|client| client as &dyn super::brave_api::BraveSearch),
+            exa: self
+                .exa
+                .as_ref()
+                .map(|client| client as &dyn super::exa_api::ExaSearch),
+            tavily: self
+                .tavily
+                .as_ref()
+                .map(|client| client as &dyn super::tavily_api::TavilySearch),
+            firecrawl: self
+                .firecrawl
+                .as_ref()
+                .map(|client| client as &dyn super::firecrawl_api::FirecrawlSearch),
+        };
+        gather_paired_hits(clients, self.zai.as_ref(), queries)
+    }
+
     fn read_urls(&self, urls: &[String]) -> (Vec<PageRead>, Vec<String>) {
-        let Some(zai) = &self.zai else {
+        read_urls_with_zai(self.zai.as_ref(), urls)
+    }
+}
+
+fn read_urls_with_zai(zai: Option<&ZaiClient>, urls: &[String]) -> (Vec<PageRead>, Vec<String>) {
+        let Some(zai) = zai else {
             return (Vec::new(), Vec::new());
         };
-        let reads = Arc::new(Mutex::new(Vec::new()));
-        let notes = Arc::new(Mutex::new(Vec::new()));
+        let reads = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let notes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         std::thread::scope(|scope| {
             for url in urls {
-                let reads = Arc::clone(&reads);
-                let notes = Arc::clone(&notes);
+                let reads = std::sync::Arc::clone(&reads);
+                let notes = std::sync::Arc::clone(&notes);
                 let url = url.clone();
                 scope.spawn(move || match zai.read(&url) {
                     Ok(read) => reads.lock().unwrap().push(read),
@@ -137,9 +107,42 @@ impl IndexedWebLook {
             }
         });
         (
-            Arc::try_unwrap(reads).unwrap().into_inner().unwrap(),
-            Arc::try_unwrap(notes).unwrap().into_inner().unwrap(),
+            std::sync::Arc::try_unwrap(reads).unwrap().into_inner().unwrap(),
+            std::sync::Arc::try_unwrap(notes).unwrap().into_inner().unwrap(),
         )
+}
+
+fn finish_look(
+    idea: &ReportIdea,
+    raw_hits: Vec<RawHit>,
+    gather_notes: Vec<String>,
+    zai: Option<&ZaiClient>,
+    agent: &str,
+    client: &mut dyn ModelClient,
+    grok: &dyn WebSearch,
+) -> (Result<WebFindings, String>, Vec<String>) {
+    if raw_hits.is_empty() {
+        return (grok.look(idea), gather_notes);
+    }
+    let urls = urls_to_read(&raw_hits);
+    let (reads, read_notes) = read_urls_with_zai(zai, &urls);
+    let (mut merged, merge_notes) = merge_hits(raw_hits);
+    let mut notes = gather_notes;
+    notes.extend(merge_notes);
+    notes.extend(read_notes);
+    apply_reads(&mut merged, &reads);
+    match classify_hits(idea, &merged, agent, client) {
+        ClassifyOutcome::Ok {
+            findings,
+            notes: drop_notes,
+        } => {
+            notes.extend(drop_notes);
+            (Ok(copy_excerpts(findings, &merged)), notes)
+        }
+        ClassifyOutcome::AllFindsDropped | ClassifyOutcome::Failed(_) => match grok.look(idea) {
+            Ok(findings) => (Ok(findings), notes),
+            Err(reason) => (Err(reason), notes),
+        },
     }
 }
 
@@ -188,73 +191,11 @@ fn copy_excerpts(findings: WebFindings, merged: &[MergedHit]) -> WebFindings {
 }
 
 #[cfg(test)]
-mod stand_ins {
-    use super::*;
-    use super::super::web_hits::SearchIndex;
-    use std::collections::HashMap;
-
-    pub struct StandInBrave {
-        pub responses: HashMap<String, Vec<RawHit>>,
-        pub fail: bool,
-    }
-
-    impl BraveSearch for StandInBrave {
-        fn search(&self, query: &str, query_kind: super::super::idea_queries::QueryKind) -> Result<Vec<RawHit>, String> {
-            if self.fail {
-                return Err("brave stand-in failed".into());
-            }
-            let mut hits = self.responses.get(query).cloned().unwrap_or_default();
-            for (rank, hit) in hits.iter_mut().enumerate() {
-                hit.query_kind = query_kind;
-                hit.index = SearchIndex::Brave;
-                hit.rank = rank;
-            }
-            Ok(hits)
-        }
-    }
-
-    pub struct StandInZai {
-        pub search_responses: HashMap<String, Vec<RawHit>>,
-        pub read_responses: HashMap<String, PageRead>,
-        pub fail_search: bool,
-    }
-
-    impl ZaiWebSearch for StandInZai {
-        fn search(&self, query: &str, query_kind: super::super::idea_queries::QueryKind) -> Result<Vec<RawHit>, String> {
-            if self.fail_search {
-                return Err("zai stand-in failed".into());
-            }
-            let mut hits = self
-                .search_responses
-                .get(query)
-                .cloned()
-                .unwrap_or_default();
-            for (rank, hit) in hits.iter_mut().enumerate() {
-                hit.query_kind = query_kind;
-                hit.index = SearchIndex::Zai;
-                hit.rank = rank;
-            }
-            Ok(hits)
-        }
-    }
-
-    impl ZaiWebReader for StandInZai {
-        fn read(&self, url: &str) -> Result<PageRead, String> {
-            self.read_responses
-                .get(url)
-                .cloned()
-                .ok_or_else(|| format!("read failed for {url}"))
-        }
-    }
-}
-
-#[cfg(test)]
 mod tests {
-    use super::stand_ins::{StandInBrave, StandInZai};
     use super::*;
-    use crate::ideas::product_owner::{IdeaKind, ReportIdea};
     use crate::ideas::product_owner::idea_queries::QueryKind;
     use crate::ideas::product_owner::web_hits::SearchIndex;
+    use crate::ideas::product_owner::{IdeaKind, ReportIdea};
     use std::collections::HashMap;
 
     struct FakeClient {
@@ -267,6 +208,17 @@ mod tests {
         }
     }
 
+    struct FakeGrok {
+        called: std::cell::Cell<bool>,
+    }
+
+    impl WebSearch for FakeGrok {
+        fn look(&self, _idea: &ReportIdea) -> Result<WebFindings, String> {
+            self.called.set(true);
+            Err("grok should not run".into())
+        }
+    }
+
     fn idea() -> ReportIdea {
         ReportIdea {
             name: "Shelf".into(),
@@ -276,8 +228,13 @@ mod tests {
     }
 
     #[test]
-    fn merged_hits_classify_and_attach_excerpts_on_web_finds() {
-        let queries = build_queries(&idea());
+    fn classification_on_gathered_hits_does_not_call_grok() {
+        use super::super::brave_place::stand_ins::StandInBrave;
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::Arc;
+
+        let report = idea();
+        let queries = super::super::idea_queries::build_queries(&report);
         let brave = StandInBrave {
             responses: HashMap::from([(
                 queries[0].text.clone(),
@@ -290,32 +247,33 @@ mod tests {
                     rank: 0,
                 }],
             )]),
-            fail: false,
+            errors: HashMap::new(),
+            calls: Arc::new(AtomicUsize::new(0)),
         };
-        let zai = StandInZai {
-            search_responses: HashMap::new(),
-            read_responses: HashMap::from([(
-                "https://regal.example".into(),
-                PageRead {
-                    title: "Regal".into(),
-                    url: "https://regal.example".into(),
-                    excerpt: "page text about libraries".into(),
-                },
-            )]),
-            fail_search: false,
+        let clients = super::super::brave_place::BravePlaceClients {
+            brave: Some(&brave as &dyn super::super::brave_api::BraveSearch),
+            exa: None,
+            tavily: None,
+            firecrawl: None,
         };
-        let hits = brave.search(&queries[0].text, queries[0].kind).unwrap();
-        let (mut merged, _) = merge_hits(hits);
-        let read = zai.read("https://regal.example").unwrap();
-        apply_reads(&mut merged, &[read]);
+        let (raw_hits, gather_notes) =
+            super::super::brave_place::gather_paired_hits(clients, None, &queries);
+        let grok = FakeGrok {
+            called: std::cell::Cell::new(false),
+        };
         let mut client = FakeClient {
             body: r#"{"public_projects":[{"name":"Regal","url":"https://regal.example","note":"x"}],"product_name_in_use":[],"covered_premises":[]}"#.into(),
         };
-        let outcome = classify_hits(&idea(), &merged, "zai", &mut client);
-        let ClassifyOutcome::Ok { findings, .. } = outcome else {
-            panic!("expected Ok classification");
-        };
-        let with_excerpt = copy_excerpts(findings, &merged);
-        assert!(with_excerpt.public_projects[0].excerpt.contains("libraries"));
+        let (result, _) = finish_look(
+            &report,
+            raw_hits,
+            gather_notes,
+            None,
+            "zai",
+            &mut client,
+            &grok,
+        );
+        assert!(result.is_ok());
+        assert!(!grok.called.get());
     }
 }

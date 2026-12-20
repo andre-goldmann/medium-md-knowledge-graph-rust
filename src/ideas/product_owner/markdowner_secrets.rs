@@ -39,6 +39,18 @@ pub fn brave_api_key() -> Option<String> {
     read_key(&state_dir().join("brave.env"), "BRAVE_API_KEY")
 }
 
+pub fn exa_api_key() -> Option<String> {
+    read_key(&state_dir().join("exa.env"), "EXA_API_KEY")
+}
+
+pub fn tavily_api_key() -> Option<String> {
+    read_key(&state_dir().join("tavily.env"), "TAVILY_API_KEY")
+}
+
+pub fn firecrawl_api_key() -> Option<String> {
+    read_key(&state_dir().join("firecrawl.env"), "FIRECRAWL_API_KEY")
+}
+
 /// The Standard z.ai API key for web-search and web-reader. It is not the
 /// Coding Plan key `pi` uses for Agent completions.
 pub fn zai_standard_api_key() -> Option<String> {

@@ -1,4 +1,4 @@
-//! Search hits the live look merges from Brave and z.ai before classification.
+//! Search hits the live look merges from Brave-place indexes and z.ai before classification.
 
 use std::collections::HashMap;
 
@@ -7,6 +7,9 @@ use super::idea_queries::QueryKind;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchIndex {
     Brave,
+    Exa,
+    Tavily,
+    Firecrawl,
     Zai,
 }
 
@@ -14,8 +17,15 @@ impl SearchIndex {
     pub fn label(&self) -> &'static str {
         match self {
             SearchIndex::Brave => "Brave",
+            SearchIndex::Exa => "Exa",
+            SearchIndex::Tavily => "Tavily",
+            SearchIndex::Firecrawl => "Firecrawl",
             SearchIndex::Zai => "z.ai",
         }
+    }
+
+    pub fn is_brave_place(self) -> bool {
+        !matches!(self, SearchIndex::Zai)
     }
 }
 
@@ -98,27 +108,36 @@ pub fn urls_to_read(hits: &[RawHit]) -> Vec<String> {
             .max()
             .unwrap_or(0);
         for rank in 0..=max_rank {
-            for index in [SearchIndex::Brave, SearchIndex::Zai] {
-                if chosen.len() >= 5 {
-                    return chosen;
-                }
-                let Some(hit) = hits
-                    .iter()
-                    .find(|hit| hit.query_kind == kind && hit.index == index && hit.rank == rank)
-                else {
-                    continue;
-                };
-                let Some(url) = readable_url(&hit.url) else {
-                    continue;
-                };
-                let key = normalize_url(&url);
-                if seen.insert(key) {
-                    chosen.push(url);
-                }
+            if chosen.len() >= 5 {
+                return chosen;
+            }
+            if let Some(hit) = hits.iter().find(|hit| {
+                hit.query_kind == kind && hit.index.is_brave_place() && hit.rank == rank
+            }) {
+                push_url(hit, &mut chosen, &mut seen);
+            }
+            if chosen.len() >= 5 {
+                return chosen;
+            }
+            if let Some(hit) = hits
+                .iter()
+                .find(|hit| hit.query_kind == kind && hit.index == SearchIndex::Zai && hit.rank == rank)
+            {
+                push_url(hit, &mut chosen, &mut seen);
             }
         }
     }
     chosen
+}
+
+fn push_url(hit: &RawHit, chosen: &mut Vec<String>, seen: &mut std::collections::HashSet<String>) {
+    let Some(url) = readable_url(&hit.url) else {
+        return;
+    };
+    let key = normalize_url(&url);
+    if seen.insert(key) {
+        chosen.push(url);
+    }
 }
 
 pub fn readable_url(url: &str) -> Option<String> {

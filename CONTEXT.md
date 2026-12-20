@@ -119,8 +119,12 @@ The product owner's judgement of how one Idea compares with the graph, the live 
 _Avoid_: rating, score, verdict
 
 **Live look**:
-The evidence the program gathers for one pass: own repositories, public projects, taken names, and covered premises. The web part searches Brave and z.ai, may read pages for excerpts, classifies hits with the named Agent, and falls back to Grok web search only when classification cannot run on gathered hits.
+The evidence the program gathers for one pass: own repositories, public projects, taken names, and covered premises. Each pass searches Brave, or a fallback index in Brave's place, paired with z.ai. The web part may read pages for excerpts, classifies hits with the named Agent, and falls back to Grok web search only when classification cannot run on gathered hits.
 _Avoid_: rating
+
+**Fallback index**:
+Exa, then Tavily, then Firecrawl, used in Brave's place in the live look after the previous index has exhausted its quota or credits, or a fallback index has a missing or unusable API key. Each pass tries Brave first. Hits already gathered stay; the failed query and later queries in that pass use the next index. Each returns titles, URLs, and snippets. A burst rate limit retries the same index. A missing or unusable Brave key, a timeout, and empty results stay notes.
+_Avoid_: backup search engine, secondary search, search engine chain
 
 **Own repository**:
 A repository under the GitHub owner named for the pass. That owner is andre-goldmann unless the pass names another. A private repository counts when the credential can see it. When it cannot, the standing says private own repositories were not checked.

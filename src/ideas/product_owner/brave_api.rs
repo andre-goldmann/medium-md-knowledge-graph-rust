@@ -2,12 +2,12 @@
 
 use serde_json::Value;
 
-use super::http_retry::{agent, classify_status, with_retry, HttpError};
+use super::http_retry::{agent, classify_brave_status, with_retry, HttpError};
 use super::web_hits::{RawHit, SearchIndex};
 
 const ENDPOINT: &str = "https://api.search.brave.com/res/v1/web/search";
 
-pub trait BraveSearch {
+pub trait BraveSearch: Send + Sync {
     fn search(&self, query: &str, query_kind: super::idea_queries::QueryKind) -> Result<Vec<RawHit>, String>;
 }
 
@@ -40,7 +40,7 @@ impl BraveClient {
             .read_to_string()
             .map_err(|err| HttpError::Failed(err.to_string()))?;
         if status >= 400 {
-            return Err(classify_status(status, &body));
+            return Err(classify_brave_status(status, &body));
         }
         parse_hits(&body).map_err(HttpError::Failed)
     }

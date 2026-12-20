@@ -120,7 +120,7 @@ pub fn label(name: &str) -> &str {
 
 /// The live look one pass gathers for one Idea. The owner is the GitHub
 /// owner named for the pass; the pass resolves its default before this.
-pub trait LiveLook {
+pub trait LiveLook: Send {
     fn gather(
         &mut self,
         idea: &ReportIdea,

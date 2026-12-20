@@ -13,9 +13,13 @@ use super::artifacts as run_artifacts;
 use super::client::{self, ModelClient};
 use super::history;
 
-mod artifacts;
+pub mod artifacts;
 mod brave_api;
+mod brave_place;
 mod cli_live_look;
+mod exa_api;
+mod firecrawl_api;
+mod tavily_api;
 mod domain_lookup;
 mod gh_api;
 mod http_retry;
@@ -23,7 +27,7 @@ mod idea_queries;
 mod indexed_web;
 mod live_look;
 mod markdowner_secrets;
-mod memory;
+pub mod memory;
 mod model;
 mod prompts;
 mod report;
@@ -63,7 +67,11 @@ pub fn run_pass(
     live_look: &mut dyn LiveLook,
 ) -> Result<u8, String> {
     let output_dir = settings.ideas.output_dir.clone();
-    super::reject_output_dir(&output_dir, &settings.paths.articles_dir)?;
+    super::reject_output_dir(
+        &output_dir,
+        &settings.paths.articles_dir,
+        settings.paths.library_home.as_deref(),
+    )?;
     memory::with_output_lock(&output_dir, || {
         run_pass_locked(settings, request, client, live_look)
     })

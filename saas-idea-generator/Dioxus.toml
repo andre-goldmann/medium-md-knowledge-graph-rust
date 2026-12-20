@@ -1,0 +1,8 @@
+[application]
+name = "saas-idea-generator"
+
+[bundle]
+identifier = "com.andre.saasideagenerator"
+
+[android]
+min_sdk = 24

@@ -105,10 +105,12 @@ pub(crate) fn run_with(
         if !failed_two_imap {
             state::write_last_success(&paths.last_success_two, started)?;
         }
+        state::write_last_admitted(&paths.state, &[])?;
         return Ok(0);
     }
 
     let mut known = library_ids(&paths.library)?;
+    let mut admitted = Vec::new();
     let mut failed_one_open = false;
     let mut failed_two_open = false;
     let mut opened_browser = false;
@@ -166,6 +168,7 @@ pub(crate) fn run_with(
                     }
                     std::fs::write(&path, body).map_err(|err| err.to_string())?;
                     known.insert(page.post_id.clone());
+                    admitted.push(name.clone());
                     log.line(&format!("Admitted: {} ({name})", page.title))?;
                 }
                 Err(message) => {
@@ -186,6 +189,7 @@ pub(crate) fn run_with(
     if !failed_two_imap && !failed_two_open {
         state::write_last_success(&paths.last_success_two, started)?;
     }
+    state::write_last_admitted(&paths.state, &admitted)?;
 
     if failed_one_imap || failed_two_imap || failed_one_open || failed_two_open {
         Ok(1)

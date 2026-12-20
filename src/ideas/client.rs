@@ -8,7 +8,7 @@ use std::time::Duration;
 use crate::ideas::process::{run_with_timeout, trimmed_detail};
 use crate::settings::Settings;
 
-pub trait ModelClient {
+pub trait ModelClient: Send {
     fn complete(&mut self, agent: &str, system: &str, user: &str) -> Result<String, String>;
 }
 

@@ -19,7 +19,7 @@ pub struct ArticleEntry {
     pub medium_post_id: Option<String>,
 }
 
-pub async fn list_articles(State(state): State<Arc<ApiState>>) -> Result<Json<Vec<ArticleEntry>>, StatusCode> {
+pub fn list_article_entries(state: &ApiState) -> Result<Vec<ArticleEntry>, StatusCode> {
     let paths = state.settings.paths.clone();
     let root = state.articles_root().clone();
     let files = scan_article_paths(&paths).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -33,19 +33,27 @@ pub async fn list_articles(State(state): State<Arc<ApiState>>) -> Result<Json<Ve
             medium_post_id: markdowner::medium_post_id_from_filename(name),
         });
     }
-    Ok(Json(out))
+    Ok(out)
+}
+
+pub fn read_article_markdown(state: &ApiState, path: &str) -> Result<String, StatusCode> {
+    let safe = sanitize_article_path(path)?;
+    let full = state.articles_root().join(&safe);
+    if !full.is_file() {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    fs::read_to_string(&full).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+pub async fn list_articles(State(state): State<Arc<ApiState>>) -> Result<Json<Vec<ArticleEntry>>, StatusCode> {
+    Ok(Json(list_article_entries(state.as_ref())?))
 }
 
 pub async fn get_article(
     State(state): State<Arc<ApiState>>,
     Path(path): Path<String>,
 ) -> Result<String, StatusCode> {
-    let safe = sanitize_article_path(&path)?;
-    let full = state.articles_root().join(&safe);
-    if !full.is_file() {
-        return Err(StatusCode::NOT_FOUND);
-    }
-    fs::read_to_string(&full).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    read_article_markdown(state.as_ref(), &path)
 }
 
 #[derive(Deserialize)]
@@ -97,6 +105,7 @@ fn sanitize_article_path(path: &str) -> Result<String, StatusCode> {
 }
 
 fn trigger_graph_rebuild(state: Arc<ApiState>) {
+    state.snapshot_last_graph();
     if let Ok(mut flag) = state.graph_rebuilding.lock() {
         *flag = true;
     }

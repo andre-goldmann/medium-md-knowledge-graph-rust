@@ -1,0 +1,16 @@
+# Production paths for the canonical Article library home on the VPS.
+# Copy or point --config here after setting library_home to that home.
+
+paths:
+  library_home: /var/lib/knowledge/library
+  articles_dir: /var/lib/knowledge/library
+  concepts_dir: concepts
+  vault_dir: vault
+  database_path: data/knowledge.db
+  embeddings_path: data/embeddings.npy
+  concepts_config: config/concepts.yaml
+  corpus_vocabulary_config: config/corpus-vocabulary.yaml
+  exclude_dirs: [evals, data, vault, concepts, local-medium-out, models, export, analyzed]
+
+ideas:
+  output_dir: local-medium-out
